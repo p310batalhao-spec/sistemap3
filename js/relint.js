@@ -736,6 +736,48 @@
         botao.disabled = false; botao.textContent = txt;
     }
 
+    // ── GEMINI (API do Google, via atualizador local) — mesmo payload/saída
+    // do Claude; a chave fica só no computador (tools/atualizador-local/gemini_ia.py).
+    async function configurarChaveGemini() {
+        let st = null; try { st = await api('/gemini/status'); } catch (e) { alert('Atualizador local indisponível — abra o Sistema P3 (exe).'); return; }
+        const k = prompt(`Chave da API do Gemini (Google)${st && st.configurado ? ` — atual: ${st.final} (${st.origem})` : ' — não configurada'}.\nCrie em https://aistudio.google.com/apikey e cole aqui (AIza…) ou deixe em branco para remover. Ela fica salva apenas neste computador.`, '');
+        if (k === null) return;
+        try { const r = await postApi('/gemini/configurar', { apiKey: k.trim() }); alert(r.configurado ? `✅ Chave do Gemini salva (${r.final}). Modelo: ${r.modelo}.` : 'Chave removida.'); }
+        catch (e) { alert('Não foi possível salvar: ' + e.message); }
+    }
+    async function gerarComGemini(botao) {
+        const prontos = E.alvos.filter(a => a.ficha);
+        if (!prontos.length) { alert('Adicione ao menos um alvo.'); return; }
+        let st = null;
+        try { st = await api('/gemini/status'); } catch (e) { alert('Atualizador local indisponível — abra o Sistema P3 (exe) com login P2/ADMIN.'); return; }
+        if (!st || !st.configurado) { if (confirm('A chave da API do Gemini ainda não foi configurada neste computador. Configurar agora?')) await configurarChaveGemini(); return; }
+        const faltam = prontos.filter(a => !a.consulta && String(a.ficha.dados.cpf || '').replace(/\D/g, '').length === 11);
+        if (faltam.length && confirm(`Consultar antes CAD, BNMP e Tribunais de ${faltam.length} alvo(s) ainda não consultado(s)? (recomendado — o Gemini analisa tudo o que estiver reunido)`)) {
+            for (let i = 0; i < faltam.length; i++) { botao.textContent = `⏳ Consultando ${i + 1}/${faltam.length}…`; await consultarIntegrada(faltam[i]); }
+        }
+        const instrucoes = prompt('Orientações adicionais ao Gemini (opcional) — ex.: "foco no tráfico no bairro X", "destacar a liderança":', '') || '';
+        const txt = botao.textContent; botao.disabled = true; botao.textContent = '✨ Gemini analisando… (pode levar 1–2 min)';
+        try {
+            const alvos = prontos.map(a => {
+                let x = null;
+                if (window.XerifeAnalista) { const R = XerifeAnalista.analisarAlvo(a); x = { risco: R.nivel, pontos: R.pontos, fatores: R.fatores.map(f => f.txt), perfil: R.perfil.map(p => `${p.cat.nome} (${p.n})`), escalada: R.escalada, primeiroRegistro: R.primeiro, ultimoRegistro: R.ultimo, ultimos12meses: R.ultimos12, propostas: R.propostas, lacunas: R.lacunas }; }
+                return { ficha: semFotos(a.ficha), consulta: a.consulta || null, funcao: a.funcao || null, analiseXerife: x };
+            });
+            const r = await postApi('/relint/gemini', { alvos, grupo: E.grupo ? { nome: val($('ri-grupo-nome').value) || E.grupo.nome, tipo: E.grupo.tipo } : null, cabecalho: lerCab(), instrucoes });
+            if (!r.ok) throw new Error(r.erro || 'falha na análise');
+            const corpo = $('ri-corpo');
+            corpo.innerHTML = (r.paragrafos || []).map(p => {
+                const html = esc(p.texto).replace(/\n+/g, '<br>');
+                return p.alerta ? `<p data-bloco="${esc(p.bloco)}" data-rotulo="${esc(p.rotulo)}" title="${esc(p.alerta)}" style="background:#fff3cd;">${html}</p>` : P(p.bloco, p.rotulo, html);
+            }).join('');
+            const assunto = document.querySelector('[data-cab="assunto"]');
+            if (assunto && !val(assunto.value) && r.assunto) assunto.value = r.assunto;
+            const alertas = (r.paragrafos || []).filter(p => p.alerta).length;
+            alert(`✨ Relatório redigido pelo Gemini (${r.modelo}) — risco global ${r.risco_global}.${alertas ? `\n⚠️ ${alertas} parágrafo(s) destacado(s) em amarelo para conferência (número não encontrado nos dados).` : ''}${r.observacoes_ao_analista ? '\n\nObservações ao analista: ' + r.observacoes_ao_analista : ''}\n\nRevise o texto antes de imprimir.`);
+        } catch (e) { alert('Gemini: ' + e.message); }
+        botao.disabled = false; botao.textContent = txt;
+    }
+
     // ── Modelo da IA local do XERIFE (WebLLM) — escolha salva neste navegador ──
     // Lista igual à de js/xerife.js (MODELOS_IA) — aqui só grava a escolha, sem carregar a IA
     // (o XERIFE baixa/carrega o modelo apenas quando a IA é usada).
@@ -1050,6 +1092,8 @@ Ele é baixado uma única vez e fica guardado no navegador. Modelos maiores escr
         // Claude (API) fica desativado na tela até haver chave — o XERIFE faz a análise completa.
         if ($('ri-claude')) $('ri-claude').onclick = () => gerarComClaude($('ri-claude'));
         if ($('ri-claude-chave')) $('ri-claude-chave').onclick = configurarChaveClaude;
+        if ($('ri-gemini')) $('ri-gemini').onclick = () => gerarComGemini($('ri-gemini'));
+        if ($('ri-gemini-chave')) $('ri-gemini-chave').onclick = configurarChaveGemini;
         if ($('ri-xerife-modelo')) ligarSeletorModelo();
         $('ri-consultar-todos').onclick = () => consultarTodos($('ri-consultar-todos'));
         $('ri-blocos-todos').onclick = () => { E.ocultos.clear(); const d = $('ri-previa').contentDocument; aplicarOcultos(d); montarPainelBlocos(d); };

@@ -538,7 +538,9 @@
                 <div class="ws-meta">${per ? `<span>📅 ${esc(per)}</span>` : ''}${o.equipe_id && EQUIPES[o.equipe_id] ? `<span>👥 ${esc(EQUIPES[o.equipe_id])}</span>` : ''}${o.cidade_id && CIDADES[o.cidade_id] ? `<span>📍 ${esc(CIDADES[o.cidade_id])}</span>` : ''}${o.area ? `<span>🗺️ ${esc(o.area)}</span>` : ''}</div>
                 ${o.objetivo ? `<div style="margin-top:10px;font-size:.85rem;color:var(--p2-txt-dim)"><b style="color:var(--p2-txt-dim2)">Objetivo:</b> ${esc(plain(o.objetivo))}</div>` : ''}
             </div><div class="ws-acoes"><button class="p2-btn" id="ws-editar"><i class="fa-solid fa-pen"></i> Editar</button>
-                <button class="p2-btn pri" id="ws-relop"><i class="fa-solid fa-file-contract"></i> Gerar RELOP (Xerife)</button></div></div>
+                <button class="p2-btn pri" id="ws-relop"><i class="fa-solid fa-file-contract"></i> Gerar RELOP (Xerife)</button>
+                <button class="p2-btn" id="ws-relop-gemini" title="Gerar a análise inicial do RELOP com a IA do Google (Gemini). Requer chave configurada e o app/EXE."><i class="fa-solid fa-wand-magic-sparkles"></i> Gerar RELOP (Gemini)</button>
+                <button class="p2-btn" id="ws-gemini-chave" title="Configurar a chave da API do Gemini (fica salva só neste computador)" style="padding:8px 10px"><i class="fa-solid fa-key"></i></button></div></div>
             <div class="ws-cols">
                 <div style="display:flex;flex-direction:column;gap:16px">${secVinc('ocorrencia_cad', porTipo('ocorrencia_cad'))}${secVinc('ficha_alvo', porTipo('ficha_alvo'))}${secVinc('mandado', porTipo('mandado'))}</div>
                 <div style="display:flex;flex-direction:column;gap:16px">${secVinc('denuncia', porTipo('denuncia'))}${secVinc('relint', porTipo('relint'))}</div>
@@ -551,7 +553,9 @@
                 <div style="margin-top:10px"><button class="p2-btn" id="ws-imprimir-salvo"><i class="fa-solid fa-print"></i> Imprimir RELOP</button></div></div>` : ''}`;
         document.getElementById('ws-voltar').onclick = e => { e.preventDefault(); renderLista(); };
         document.getElementById('ws-editar').onclick = () => formOperacao(OP);
-        document.getElementById('ws-relop').onclick = gerarRELOP;
+        document.getElementById('ws-relop').onclick = () => gerarRELOP('xerife');
+        const bg = document.getElementById('ws-relop-gemini'); if (bg) bg.onclick = () => gerarRELOP('gemini');
+        const bgk = document.getElementById('ws-gemini-chave'); if (bgk) bgk.onclick = configurarChaveGeminiP2;
         const imp = document.getElementById('ws-imprimir-salvo'); if (imp) imp.onclick = () => imprimirRelop(OP.relop_texto);
         alvo.querySelectorAll('[data-add]').forEach(b => b.onclick = () => abrirVincular(b.dataset.add));
         alvo.querySelectorAll('[data-desvinc]').forEach(b => b.onclick = () => desvincular(b.dataset.desvinc));
@@ -933,27 +937,40 @@
         L.push('\nIMAGENS VINCULADAS: ' + (nImg ? nImg.textContent : '0'));
         return L.join('\n');
     }
-    async function gerarRELOP() {
+    async function configurarChaveGeminiP2() {
+        let st = null; try { st = await (await fetch(BACKEND + '/gemini/status')).json(); } catch (e) { alert('Atualizador local indisponível — abra o Sistema P3 (exe).'); return false; }
+        const k = prompt(`Chave da API do Gemini (Google)${st && st.configurado ? ` — atual: ${st.final} (${st.origem})` : ' — não configurada'}.\nCrie em https://aistudio.google.com/apikey e cole aqui (AIza…) ou deixe em branco para remover. Fica salva apenas neste computador.`, '');
+        if (k === null) return false;
+        try { const r = await (await fetch(BACKEND + '/gemini/configurar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ apiKey: k.trim() }) })).json(); alert(r.configurado ? `✅ Chave do Gemini salva (${r.final}).` : 'Chave removida.'); return !!r.configurado; }
+        catch (e) { alert('Não foi possível salvar: ' + e.message); return false; }
+    }
+    async function gerarRELOP(provedor) {
+        const gemini = provedor === 'gemini';
+        if (gemini) {
+            let st = null; try { st = await (await fetch(BACKEND + '/gemini/status')).json(); } catch (e) { alert('Atualizador local indisponível — abra o Sistema P3 (exe).'); return; }
+            if (!st || !st.configurado) { if (confirm('A chave da API do Gemini ainda não foi configurada neste computador. Configurar agora?')) await configurarChaveGeminiP2(); return; }
+        }
         const consolidado = consolidarTexto();
         const prompt = 'Você é um analista de inteligência da Seção P2 de um batalhão da Polícia Militar. Com base nos dados consolidados da operação abaixo '
             + '(ocorrências do CAD, RELINTs, fichas de alvo, denúncias, mandados e imagens), faça a ANÁLISE INICIAL de um RELOP (Relatório Operacional): '
             + '1) cruzamento das informações; 2) vínculos, padrões, alvos e locais recorrentes; 3) pontos de atenção/risco; '
             + '4) proposta de ESTRUTURA e redação inicial (introdução, desenvolvimento por eixos, conclusão e recomendações). '
             + 'Português formal e objetivo, pronto para o analista revisar.\n\n=== DADOS CONSOLIDADOS ===\n' + consolidado;
-        modal('RELOP — Análise inicial do Xerife', `<div id="relop-area"><div class="fa-vazio">⏳ Enviando para o Xerife…</div></div>`, '');
+        const nomeIA = gemini ? 'Gemini' : 'Xerife';
+        modal('RELOP — Análise inicial do ' + nomeIA, `<div id="relop-area"><div class="fa-vazio">⏳ Enviando para o ${nomeIA}…</div></div>`, '');
         let analise = '';
         try {
-            const c = new AbortController(); const to = setTimeout(() => c.abort(), 120000);
-            const r = await fetch(BACKEND + '/xerife/ia/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mensagens: [{ role: 'user', content: prompt }] }), signal: c.signal });
+            const c = new AbortController(); const to = setTimeout(() => c.abort(), gemini ? 180000 : 120000);
+            const r = await fetch(BACKEND + (gemini ? '/gemini/chat' : '/xerife/ia/chat'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mensagens: [{ role: 'user', content: prompt }] }), signal: c.signal });
             clearTimeout(to); const j = await r.json().catch(() => ({}));
-            if (!j.ok) throw new Error(j.erro || 'o Xerife não respondeu (disponível no app/exe).');
+            if (!j.ok) throw new Error(j.erro || (gemini ? 'o Gemini não respondeu.' : 'o Xerife não respondeu (disponível no app/exe).'));
             analise = j.resposta || '';
         } catch (e) {
             document.getElementById('relop-area').innerHTML = `<div class="fa-vazio" style="color:var(--p2-amber)">Sem análise da IA: ${esc(e.message)}<br><br>Você ainda pode editar e salvar o RELOP abaixo.</div>${editorRelop(consolidado)}`;
             ligarEditorRelop(''); return;
         }
         document.getElementById('relop-area').innerHTML = `
-            <div style="font-size:.78rem;font-weight:700;color:var(--p2-txt-dim2);margin-bottom:6px">ANÁLISE INICIAL DO XERIFE</div>
+            <div style="font-size:.78rem;font-weight:700;color:var(--p2-txt-dim2);margin-bottom:6px">ANÁLISE INICIAL DO ${nomeIA.toUpperCase()}</div>
             <div class="relop-ia" style="margin-bottom:12px">${esc(analise)}</div>${editorRelop(analise + '\n\n=== DADOS CONSOLIDADOS ===\n' + consolidado)}`;
         ligarEditorRelop(analise);
     }
