@@ -154,7 +154,24 @@
     // aba ainda for a ativa no momento do evento (senão outra aba que o
     // usuário esteja olhando "piscaria" com dado de uma consulta alheia).
     async function executarConsultaEmAba(aba, ativarAoTerminar) {
+        // PRÉ-CHECAGEM (ideia do usuário): antes do CAD, verifica se o token do
+        // enriquecimento está válido; se não, abre o webview pra reautenticar
+        // AGORA. Assim NENHUMA janela abre durante/depois do CAD (era uma janela
+        // de reautenticação presa que travava o progresso em 71%). Cacheado no
+        // backend — na maioria das consultas é instantâneo e nem abre janela.
+        let podeEnriquecer = false;
         try {
+            if (window.P3AtualizadorLocal && P3AtualizadorLocal.garantirEnriquecimento) {
+                aba.progresso = { etapa: '🔑 Verificando acesso à fonte complementar…', concluidas: 0, total: 0 };
+                if (ABA_CONSULTA_ATIVA_ID === aba.id) renderizarConsultaAtiva();
+                const g = await P3AtualizadorLocal.garantirEnriquecimento();
+                podeEnriquecer = !!(g && g.ok);
+            }
+        } catch (e) { podeEnriquecer = false; }
+        aba._podeEnriquecer = podeEnriquecer;
+        try {
+            // O enriquecimento roda SÓ DEPOIS do CAD e SÓ se o token foi
+            // validado acima — então não abre janela durante/depois do stream.
             const r = await P3AtualizadorLocal.consultarPessoaStream(aba.cpfLimpo, function (evento) {
                 if (evento.tipo === 'progresso') {
                     aba.progresso = { etapa: evento.etapa, concluidas: evento.concluidas, total: evento.total };
@@ -168,9 +185,18 @@
                 renderAbasConsulta();
             });
             aba.resultado = r;
-            aba.carregando = false;
+            aba.carregando = false;   // mostra o CAD IMEDIATAMENTE
             aba.titulo = (r.pessoa && r.pessoa.nome) ? r.pessoa.nome.trim().split(/\s+/).slice(0, 2).join(' ') : formatarCpf(aba.cpfLimpo);
             atualizarListaCidades();
+            salvarHistorico(aba);     // guarda o CAD no histórico (atualiza depois com o complementar)
+            // Enriquecimento DEPOIS do CAD, não-bloqueante — só se o token foi
+            // validado na pré-checagem (senão nem tenta, pra não abrir janela).
+            if (podeEnriquecer) {
+                r._enriqStatus = 'carregando';
+                enriquecerAbaEmSegundoPlano(aba);
+            } else {
+                r._enriqStatus = 'vazio';
+            }
         } catch (e) {
             aba.erro = e.message;
             aba.carregando = false;
@@ -180,6 +206,84 @@
         } else {
             renderAbasConsulta();
             if (ABA_CONSULTA_ATIVA_ID === aba.id) renderizarConsultaAtiva();
+        }
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // ENRIQUECIMENTO CADASTRAL COMPLEMENTAR — fonte adicional que
+    // completa a consulta com endereços, telefones, e-mails, parentes
+    // (com CPF e foto), empregos, PIX, IR e dados cadastrais que o CAD
+    // não traz. Fica guardado em r.cadastroExtra e também preenche campos
+    // nativos vazios (filiação, CNH, nascimento, RG). Sem qualquer
+    // identificação de origem — aparece como parte natural da consulta.
+    // ────────────────────────────────────────────────────────────────
+    async function enriquecerAbaEmSegundoPlano(aba) {
+        if (!aba || aba.tipo !== 'cpf' || !aba.resultado) return;
+        if (!window.P3AtualizadorLocal || !P3AtualizadorLocal.enriquecer) { aba.resultado._enriqStatus = 'vazio'; return; }
+        aba._enriqStatus = 'carregando';
+        const marcar = (st) => {
+            aba._enriqStatus = st;
+            if (aba.resultado) aba.resultado._enriqStatus = st;
+            if (ABA_CONSULTA_ATIVA_ID === aba.id) renderizarConsultaAtiva();
+            if (st !== 'carregando') salvarHistorico(aba);  // re-salva já com o complementar
+        };
+        try {
+            const resp = await P3AtualizadorLocal.enriquecer('pessoa', aba.cpfLimpo);
+            if (resp && resp.ok && resp.dados) {
+                mesclarCadastroExtra(aba.resultado, resp.dados);
+                marcar('ok');
+            } else if (resp && resp.precisa_ativar) {
+                marcar('precisa_ativar');
+            } else if (resp && resp.cancelado) {
+                marcar('cancelado');
+            } else {
+                marcar('vazio');
+            }
+        } catch (e) {
+            marcar('erro');
+        }
+    }
+
+    // Salva (ou atualiza) a consulta da aba no histórico local — nunca
+    // re-salva um resultado que foi CARREGADO do histórico (aba._soLeitura).
+    async function salvarHistorico(aba) {
+        if (!aba || aba.tipo !== 'cpf' || !aba.resultado || aba._soLeitura) return;
+        if (!window.P3AtualizadorLocal || !P3AtualizadorLocal.historicoSalvar) return;
+        try {
+            const resp = await P3AtualizadorLocal.historicoSalvar(aba.resultado, aba._histId || null);
+            if (resp && resp.ok && resp.id) aba._histId = resp.id;
+        } catch (e) { /* histórico indisponível — segue sem salvar */ }
+    }
+
+    // Reexecuta o enriquecimento da aba (após uma ativação bem-sucedida).
+    async function reenriquecerAba(aba) {
+        if (!aba) return;
+        aba._enriqStatus = null;
+        if (aba.resultado) aba.resultado._enriqStatus = null;
+        await enriquecerAbaEmSegundoPlano(aba);
+    }
+
+    // Funde os dados complementares em r: guarda o bloco inteiro em
+    // r.cadastroExtra (pros cards novos) e preenche o que o CAD deixou
+    // vazio nos campos NATIVOS (a tela já sabe renderizar esses).
+    function mesclarCadastroExtra(r, dados) {
+        if (!r || !dados) return;
+        r.cadastroExtra = dados;
+        const p = r.pessoa = r.pessoa || {};
+        const pe = dados.pessoa || {};
+        if (!p.nome && pe.nome) p.nome = pe.nome;
+        if (!p.mae && pe.mae) p.mae = pe.mae;
+        if (!p.pai && pe.pai) p.pai = pe.pai;
+        if (!p.dataNascimento && pe.nascimento) p.dataNascimento = pe.nascimento;
+        if (!p.rg && pe.rg) p.rg = pe.rg;
+        // CNH: se o CAD não trouxe, usa a complementar (formato de chave→valor
+        // que extrairCampoEndereco/renderCnh já toleram).
+        if (!r.cnh && dados.cnh) {
+            r.cnh = {
+                'Número': dados.cnh.numero, 'UF': dados.cnh.uf, 'Categoria': dados.cnh.categoria,
+                'Primeira habilitação': dados.cnh.primeiraHabilitacao, 'Validade': dados.cnh.validade,
+                'Situação': dados.cnh.situacao,
+            };
         }
     }
 
@@ -278,9 +382,127 @@
         const existente = ABAS_CONSULTA.find(a => a.cpfLimpo === cpfLimpo);
         if (existente) { ativarAbaConsulta(existente.id); return; }
 
+        // Histórico recente (≤7 dias) do mesmo CPF — oferece reaproveitar.
+        try {
+            const rec = (P3AtualizadorLocal.historicoRecente) ? await P3AtualizadorLocal.historicoRecente(cpfLimpo, 7) : null;
+            if (rec && rec.encontrado) {
+                const acao = await perguntarHistorico(rec);
+                if (acao === 'cancelar') return;
+                if (acao === 'usar') { await abrirDoHistorico(rec.id); return; }
+                // 'nova' segue abaixo
+            }
+        } catch (e) { /* histórico indisponível — segue com consulta normal */ }
+
         const aba = criarAbaConsulta(cpfLimpo);
         ativarAbaConsulta(aba.id); // busca feita direto na barra principal = foco imediato
         executarConsultaEmAba(aba, false);
+    }
+
+    // Modal de escolha quando há consulta recente no histórico.
+    function perguntarHistorico(rec) {
+        return new Promise(resolve => {
+            const dt = rec.consultadoEm ? new Date(rec.consultadoEm) : null;
+            const quando = dt ? dt.toLocaleString('pt-BR') : '—';
+            const dias = (rec.diasAtras != null) ? (rec.diasAtras < 1 ? 'hoje' : `há ${Math.round(rec.diasAtras)} dia(s)`) : '';
+            const ov = document.createElement('div');
+            ov.className = 'cip-hist-ov';
+            ov.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:rgba(10,30,60,.55);display:flex;align-items:center;justify-content:center;padding:20px;';
+            ov.innerHTML = `<div style="background:var(--p3-surface,#fff);border-radius:14px;max-width:440px;width:100%;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.4);font-family:inherit;">
+                <div style="font-size:16px;font-weight:700;color:var(--p3-text);margin-bottom:6px;">🕘 Consulta recente encontrada</div>
+                <div style="font-size:13px;color:var(--p3-text-muted);line-height:1.5;margin-bottom:16px;">
+                    Já há uma consulta de <b>${esc(rec.nome || formatarCpf(rec.cpf))}</b> (${esc(formatarCpf(rec.cpf))})
+                    feita <b>${esc(quando)}</b> (${esc(dias)}). Deseja reaproveitar os dados salvos ou fazer uma nova consulta?
+                </div>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end;">
+                    <button data-ac="cancelar" style="padding:9px 16px;border:1px solid var(--p3-border);border-radius:8px;background:transparent;color:var(--p3-text-muted);font-size:13px;cursor:pointer;">Cancelar</button>
+                    <button data-ac="nova" style="padding:9px 16px;border:1px solid var(--p3-blue-700);border-radius:8px;background:transparent;color:var(--p3-blue-700);font-size:13px;font-weight:600;cursor:pointer;">🔄 Nova consulta</button>
+                    <button data-ac="usar" style="padding:9px 16px;border:none;border-radius:8px;background:var(--p3-blue-700);color:#fff;font-size:13px;font-weight:700;cursor:pointer;">📁 Usar histórico</button>
+                </div>
+            </div>`;
+            const fechar = (ac) => { ov.remove(); resolve(ac); };
+            ov.querySelectorAll('[data-ac]').forEach(b => b.addEventListener('click', () => fechar(b.dataset.ac)));
+            ov.addEventListener('click', e => { if (e.target === ov) fechar('cancelar'); });
+            document.body.appendChild(ov);
+        });
+    }
+
+    // Carrega um registro do histórico numa aba (sem refazer a consulta).
+    async function abrirDoHistorico(id) {
+        try {
+            const resp = await P3AtualizadorLocal.historicoObter(id);
+            if (resp && resp.ok && resp.registro && resp.registro.r) {
+                abrirResultadoSalvoEmAba(resp.registro.r, true);
+            } else {
+                alert('Não foi possível abrir o registro do histórico: ' + ((resp && resp.erro) || 'desconhecido.'));
+            }
+        } catch (e) { alert('Erro ao abrir do histórico: ' + e.message); }
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // HISTÓRICO — lista das consultas salvas (ver/imprimir sem refazer).
+    // ────────────────────────────────────────────────────────────────
+    function _histItemHtml(it) {
+        const dt = it.consultadoEm ? new Date(it.consultadoEm) : null;
+        const quando = dt ? dt.toLocaleString('pt-BR') : '—';
+        const rs = it.resumo || {};
+        const badges = [
+            rs.ocorrencias ? `🚓 ${rs.ocorrencias}` : '', rs.processos ? `⚖️ ${rs.processos}` : '',
+            rs.veiculos ? `🚗 ${rs.veiculos}` : '', rs.mandado ? '⛓️ BNMP' : '',
+            rs.complementar ? `➕ complementar${rs.parentes ? ' · 👪 ' + rs.parentes : ''}` : '',
+        ].filter(Boolean).map(b => `<span style="background:var(--p3-bg);border-radius:10px;padding:2px 8px;font-size:10.5px;color:var(--p3-text-muted);">${esc(b)}</span>`).join(' ');
+        return `<div class="cip-hist-item" style="display:flex;gap:12px;align-items:center;padding:11px 12px;border:1px solid var(--p3-border);border-radius:10px;margin-bottom:8px;">
+            <div style="min-width:0;flex:1;">
+                <div style="font-size:13.5px;font-weight:700;color:var(--p3-text);">${esc(it.nome || '(sem nome)')} <span style="font-size:11px;font-weight:400;color:var(--p3-text-muted);">${esc(formatarCpf(it.cpf))}</span></div>
+                <div style="font-size:11px;color:var(--p3-text-muted);margin:3px 0;">🕘 ${esc(quando)}</div>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">${badges}</div>
+            </div>
+            <button type="button" class="cip-hist-abrir" data-id="${esc(it.id)}" style="padding:7px 13px;border:none;border-radius:7px;background:var(--p3-blue-700);color:#fff;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;">Abrir</button>
+            <button type="button" class="cip-hist-excluir" data-id="${esc(it.id)}" title="Excluir do histórico" style="padding:7px 10px;border:1px solid var(--p3-border);border-radius:7px;background:transparent;color:var(--p3-danger);font-size:12px;cursor:pointer;">🗑️</button>
+        </div>`;
+    }
+
+    async function abrirHistoricoModal() {
+        let ov = document.getElementById('cip-hist-modal');
+        if (ov) ov.remove();
+        ov = document.createElement('div');
+        ov.id = 'cip-hist-modal';
+        ov.style.cssText = 'position:fixed;inset:0;z-index:2147483500;background:rgba(10,30,60,.55);display:flex;align-items:flex-start;justify-content:center;padding:40px 20px;overflow:auto;';
+        ov.innerHTML = `<div style="background:var(--p3-surface,#fff);border-radius:14px;max-width:680px;width:100%;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.4);">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <div style="font-size:17px;font-weight:700;color:var(--p3-text);">🕘 Histórico de consultas</div>
+                <button type="button" id="cip-hist-fechar" style="background:var(--p3-bg);border:none;width:30px;height:30px;border-radius:50%;cursor:pointer;font-size:15px;color:var(--p3-text-muted);">✕</button>
+            </div>
+            <p style="font-size:12px;color:var(--p3-text-muted);margin-bottom:12px;">Consultas salvas nesta máquina — abra para ver/imprimir sem gastar nova consulta.</p>
+            <input type="text" id="cip-hist-filtro" placeholder="Filtrar por nome ou CPF…" style="width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--p3-border);border-radius:8px;margin-bottom:14px;font-size:13px;background:var(--p3-bg);color:var(--p3-text);">
+            <div id="cip-hist-lista" style="max-height:52vh;overflow:auto;"><div class="cip-vazio">Carregando…</div></div>
+        </div>`;
+        document.body.appendChild(ov);
+        const fechar = () => ov.remove();
+        ov.querySelector('#cip-hist-fechar').addEventListener('click', fechar);
+        ov.addEventListener('click', e => { if (e.target === ov) fechar(); });
+
+        let itens = [];
+        try { const resp = await P3AtualizadorLocal.historicoListar(); itens = (resp && resp.itens) || []; }
+        catch (e) { itens = []; }
+        const lista = ov.querySelector('#cip-hist-lista');
+        const pintar = (arr) => {
+            lista.innerHTML = arr.length ? arr.map(_histItemHtml).join('')
+                : '<div class="cip-vazio" style="padding:24px 0;">Nenhuma consulta salva ainda.</div>';
+            lista.querySelectorAll('.cip-hist-abrir').forEach(b => b.addEventListener('click', () => { fechar(); abrirDoHistorico(b.dataset.id); }));
+            lista.querySelectorAll('.cip-hist-excluir').forEach(b => b.addEventListener('click', async () => {
+                if (!confirm('Excluir esta consulta do histórico?')) return;
+                try { await P3AtualizadorLocal.historicoRemover(b.dataset.id); } catch (e) {}
+                itens = itens.filter(x => x.id !== b.dataset.id);
+                aplicarFiltro();
+            }));
+        };
+        const aplicarFiltro = () => {
+            const q = (ov.querySelector('#cip-hist-filtro').value || '').toLowerCase().replace(/\D/g, '');
+            const qt = (ov.querySelector('#cip-hist-filtro').value || '').toLowerCase();
+            pintar(itens.filter(it => !qt || (it.nome || '').toLowerCase().includes(qt) || (q && String(it.cpf).includes(q))));
+        };
+        ov.querySelector('#cip-hist-filtro').addEventListener('input', aplicarFiltro);
+        pintar(itens);
     }
 
     // Reaproveitada pelos cliques em "Vínculos"/rede de vínculos — abre
@@ -311,13 +533,14 @@
     // renderização/impressão desta tela (ver
     // criarAbaConsulta/renderizarTudo/imprimirConsultaCompleta), sem
     // gastar uma nova consulta real no CAD.
-    function abrirResultadoSalvoEmAba(resultado) {
+    function abrirResultadoSalvoEmAba(resultado, soLeitura) {
         const cpfLimpo = limparCpf(resultado.cpf);
         const existente = ABAS_CONSULTA.find(a => a.cpfLimpo === cpfLimpo);
-        if (existente) { existente.resultado = resultado; existente.erro = null; existente.carregando = false; ativarAbaConsulta(existente.id); return; }
+        if (existente) { existente.resultado = resultado; existente.erro = null; existente.carregando = false; existente._soLeitura = !!soLeitura; ativarAbaConsulta(existente.id); return; }
         const aba = criarAbaConsulta(cpfLimpo);
         aba.resultado = resultado;
         aba.carregando = false;
+        aba._soLeitura = !!soLeitura;   // veio do histórico — não re-salvar
         aba.titulo = (resultado.pessoa && resultado.pessoa.nome)
             ? resultado.pessoa.nome.trim().split(/\s+/).slice(0, 2).join(' ') : formatarCpf(cpfLimpo);
         ativarAbaConsulta(aba.id);
@@ -767,12 +990,66 @@
         const rotulo = (placa || chassi).toUpperCase();
         executarBuscaEmAba('veiculo', 'veiculo:' + rotulo, '🚗 ' + rotulo, async () => {
             const r = await P3AtualizadorLocal.buscarVeiculo(placa, chassi);
-            if (!r.ok) throw new Error(r.erro || 'falha desconhecida.');
-            if (!r.encontrado) return '<div class="cip-vazio">Nenhum veículo encontrado com esses critérios.</div>';
-            const v = r.veiculo || {};
-            return `<div class="cip-card"><div class="cip-card-titulo">🚗 Veículo — ${esc(rotulo)}</div><div class="cip-kv">` +
-                Object.entries(v).map(([k, val]) => `<div><b>${esc(k)}:</b> ${esc(val)}</div>`).join('') + '</div></div>';
+            // Enriquecimento complementar (não revela origem) — roda em paralelo.
+            let extraHtml = '';
+            try {
+                const ex = await P3AtualizadorLocal.enriquecer('veiculo', placa || chassi);
+                if (ex && ex.ok && ex.dados) extraHtml = montarVeiculoComplementarHtml(ex.dados);
+            } catch (e) { /* silencioso */ }
+            if (!r.ok && !extraHtml) throw new Error(r.erro || 'falha desconhecida.');
+            if ((!r.ok || !r.encontrado) && !extraHtml) return '<div class="cip-vazio">Nenhum veículo encontrado com esses critérios.</div>';
+            let html = '';
+            if (r.ok && r.encontrado) {
+                const v = r.veiculo || {};
+                html = `<div class="cip-card"><div class="cip-card-titulo">🚗 Veículo — ${esc(rotulo)}</div><div class="cip-kv">` +
+                    Object.entries(v).map(([k, val]) => `<div><b>${esc(k)}:</b> ${esc(val)}</div>`).join('') + '</div></div>';
+            }
+            return html + extraHtml;
         });
+    }
+
+    // Dados complementares do veículo (fonte adicional) — mostra os campos
+    // conhecidos e varre o bruto por qualquer campo escalar extra, sem
+    // perder informação e sem identificar a origem.
+    function montarVeiculoComplementarHtml(d) {
+        if (!d) return '';
+        const kv = [];
+        const add = (rot, val) => { if (val != null && String(val).trim() && String(val) !== 'null') kv.push([rot, val]); };
+        add('Placa', d.placa); add('Chassi', d.chassi); add('RENAVAM', d.renavam);
+        add('Marca/Modelo', d.marcaModelo); add('Ano', d.ano); add('Cor', d.cor);
+        add('Município', d.municipio); add('UF', d.uf);
+        // Campos escalares extras do bruto que ainda não entraram acima.
+        const vistos = new Set(['placa', 'chassi', 'renavam', 'marca_modelo', 'modelo', 'ano', 'ano_modelo', 'cor', 'municipio', 'uf', 'restricoes', 'proprietarios', 'veiculo', 'bruto']);
+        const bruto = d.bruto || {};
+        Object.entries(bruto).forEach(([k, val]) => {
+            if (vistos.has(k)) return;
+            if (val == null || typeof val === 'object') return;
+            add(k.charAt(0).toUpperCase() + k.slice(1).replace(/_/g, ' '), val);
+        });
+        let h = '';
+        if (kv.length) {
+            h += '<div class="cip-card"><div class="cip-card-titulo">Dados complementares do veículo</div><div class="cip-kv">'
+                + kv.map(([k, v]) => `<div><b>${esc(k)}:</b> ${esc(v)}</div>`).join('') + '</div></div>';
+        }
+        const rest = d.restricoes || [];
+        if (rest.length) {
+            h += `<div class="cip-card"><div class="cip-card-titulo">Restrições — ${rest.length}</div>`
+                + rest.map(x => `<div style="font-size:12.5px;padding:3px 0;">⚠️ ${esc(typeof x === 'string' ? x : JSON.stringify(x))}</div>`).join('') + '</div>';
+        }
+        const props = d.proprietarios || [];
+        if (props.length) {
+            h += `<div class="cip-card"><div class="cip-card-titulo">Proprietários / histórico — ${props.length}</div>`;
+            props.forEach((p, i) => {
+                const temCpf = p.cpf && String(p.cpf).replace(/\D/g, '').length === 11;
+                const nome = p.nome || p.proprietario || '—';
+                const linha = temCpf
+                    ? `<span class="cip-pessoa-link" onclick="P3ConsultaPessoaAbrirCpf('${String(p.cpf).replace(/\D/g, '')}')">${esc(nome)}</span>`
+                    : esc(nome);
+                h += `<div style="font-size:12.5px;padding:4px 0;${i > 0 ? 'border-top:1px dashed var(--p3-border);' : ''}">👤 ${linha}${p.periodo ? ' · ' + esc(p.periodo) : ''}</div>`;
+            });
+            h += '</div>';
+        }
+        return h;
     }
 
     // ────────────────────────────────────────────────────────────────
@@ -941,6 +1218,9 @@
         else if (e.key === 'ArrowRight') navegarLightbox(1);
     });
     window.P3ConsultaPessoaAbrirFoto = function (idx) { LIGHTBOX_FOTOS = null; abrirLightbox(idx); };
+    // Abre uma foto avulsa (ex.: foto de parente da fonte complementar) no
+    // mesmo lightbox — recebe a data URL já carregada.
+    window.P3ConsultaPessoaAbrirFotoURL = function (url) { if (!url) return; LIGHTBOX_FOTOS = [url]; abrirLightbox(0); };
     window.P3ConsultaPessoaFecharLightbox = fecharLightbox;
     window.P3ConsultaPessoaNavegarLightbox = navegarLightbox;
 
@@ -986,7 +1266,8 @@
     const DEFINICAO_ABAS = [
         { id: 'visaogeral', label: '📊 Visão Geral', contar: r => null },
         { id: 'cnh', label: '🪪 CNH', contar: r => r.cnh ? 1 : 0 },
-        { id: 'vinculos', label: '👪 Vínculos', contar: r => ((r.pessoa && (r.pessoa.mae || r.pessoa.pai)) ? 1 : 0) + (r.vinculosOcorrencia || []).length + ((r.inteligencia && r.inteligencia.vinculos) || []).length },
+        { id: 'vinculos', label: '👪 Vínculos', contar: r => ((r.pessoa && (r.pessoa.mae || r.pessoa.pai)) ? 1 : 0) + (r.vinculosOcorrencia || []).length + ((r.inteligencia && r.inteligencia.vinculos) || []).length + ((r.cadastroExtra && r.cadastroExtra.parentes) || []).length + ((r.cadastroExtra && r.cadastroExtra.colegas) || []).length },
+        { id: 'arvore', label: '🌳 Árvore', contar: r => r.cadastroExtra ? (((r.cadastroExtra.parentes) || []).length + ((r.cadastroExtra.enderecos) || []).length + ((r.cadastroExtra.telefones) || []).length) : null },
         { id: 'enderecos', label: '📍 Endereços', contar: r => montarEnderecos(r).length },
         { id: 'ocorrencias', label: '🚓 Ocorrências', contar: r => (r.ocorrenciasPpe || []).length + (r.ocorrenciasPcAntigo || []).length + (r.ocorrenciasDespacho || []).length },
         { id: 'mandados', label: '⛓️ BNMP', contar: r => (r.mandados && r.mandados.possuiMandado) ? 1 : 0 },
@@ -995,7 +1276,6 @@
         { id: 'inteligencia', label: '🕵️ Inteligência', contar: r => r.inteligencia ? 1 : 0 },
         { id: 'orcrim', label: '🎯 ORCRIM', contar: r => ((r.inteligencia && r.inteligencia.orcrim) || []).length },
         { id: 'relint', label: '📋 RELINT', contar: r => ((r.inteligencia && r.inteligencia.relint) || []).length },
-        { id: 'webmii', label: '🌐 Busca Web', contar: r => (r.webmii && r.webmii.resultados && r.webmii.resultados.length) || 0 },
         { id: 'timeline', label: '🕐 Linha do Tempo', contar: r => null },
         { id: 'fontes', label: '🔌 Fontes', contar: r => r.fontes.length },
     ];
@@ -1015,9 +1295,10 @@
 
         const renderers = {
             visaogeral: renderVisaoGeral, cnh: renderCnh, vinculos: renderVinculos,
+            arvore: montarArvoreVinculosHtml,
             enderecos: renderEnderecos, ocorrencias: renderOcorrencias, mandados: renderMandados,
             processos: renderProcessos, veiculos: renderVeiculos, inteligencia: renderInteligencia,
-            orcrim: renderOrcrim, relint: renderRelint, webmii: renderWebmii,
+            orcrim: renderOrcrim, relint: renderRelint,
             timeline: renderTimeline, fontes: renderFontes,
         };
         mainEl.innerHTML = DEFINICAO_ABAS.map(a => `
@@ -1103,10 +1384,133 @@
             </div>`;
         });
         h += '</div></div>';
+        if (r._enriqStatus === 'carregando') {
+            h += `<div class="cip-card" style="border-color:#bcd3f0;background:#eef5ff;color:#1c4e86;font-size:12.5px;">
+                🔎 <b>Buscando dados cadastrais complementares…</b> aparecem aqui (e em Vínculos/Endereços) assim que ficarem prontos — pode levar alguns segundos.
+            </div>`;
+        }
+        if (r._enriqStatus === 'precisa_ativar') {
+            h += `<div class="cip-card" id="cip-card-ativar" style="border-color:#f0d98a;background:#fff8e6;color:#8a6100;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+                    <div>
+                        <div style="font-weight:700;">Dados cadastrais complementares — ativação necessária</div>
+                        <div style="font-size:11.5px;margin-top:3px;">A fonte complementar precisa de uma autorização (abre uma janela de login só desta vez). Depois as próximas consultas trazem os dados automaticamente.</div>
+                    </div>
+                    <button type="button" id="cip-btn-ativar-enriq" style="padding:8px 16px;border:none;border-radius:6px;background:var(--p3-blue-700);color:#fff;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;">🔓 Ativar</button>
+                </div>
+            </div>`;
+        }
+        h += montarCadastroComplementarHtml(r);
         h += `<div class="cip-card" style="font-size:12.5px;color:var(--p3-text-muted);">
             Este painel é <strong>informativo e investigativo</strong> — mostra quantidade de ocorrências e
             relações encontradas, não representa risco/culpabilidade nem conclusão automática.
         </div>`;
+        return h;
+    }
+
+    // Dados cadastrais complementares (fonte adicional) — aparecem como
+    // parte natural da Visão Geral, sem identificação de origem.
+    function montarCadastroComplementarHtml(r) {
+        const ex = r.cadastroExtra;
+        if (!ex) return '';
+        const p = ex.pessoa || {};
+        const linhas = [];
+        const kv = (rot, val) => { if (val != null && String(val).trim() && String(val) !== 'null') linhas.push([rot, val]); };
+        kv('Nome da mãe', p.mae); kv('Nome do pai', p.pai);
+        kv('Situação cadastral (CPF)', p.situacaoCadastral);
+        kv('Sexo', p.sexo === 'M' ? 'Masculino' : p.sexo === 'F' ? 'Feminino' : p.sexo);
+        kv('RG', p.rg); kv('Título de eleitor', p.tituloEleitor);
+        kv('Estado civil', p.estadoCivil); kv('Nacionalidade', p.nacionalidade);
+        kv('Escolaridade', p.escolaridade); kv('Profissão', p.profissao);
+        kv('Renda estimada', p.rendaEstimada);
+        kv('PEP (pessoa exposta politicamente)', p.pep === true ? 'Sim' : (p.pep === false ? 'Não' : null));
+        if (ex.documentos) { kv('PIS/PASEP', ex.documentos.pis); kv('NIS', ex.documentos.nis); kv('CTPS', ex.documentos.ctps); }
+        if (ex.obito && ex.obito.falecido) kv('Óbito', '† Falecido' + (ex.obito.data ? ' em ' + ex.obito.data : ''));
+
+        let h = '';
+        if (linhas.length) {
+            h += '<div class="cip-card"><div class="cip-card-titulo">Dados cadastrais complementares</div><div class="cip-kv">'
+                + linhas.map(([k, v]) => `<div><b>${esc(k)}:</b> ${esc(v)}</div>`).join('') + '</div></div>';
+        }
+
+        // Acompanhamento de alterações cadastrais (monitoramento periódico).
+        const cpfAcomp = String(r.cpf || '').replace(/\D/g, '');
+        if (cpfAcomp.length === 11) {
+            h += `<div class="cip-card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+                <div>
+                    <div class="cip-card-titulo" style="margin:0;">Acompanhar alterações cadastrais</div>
+                    <div style="font-size:11.5px;color:var(--p3-text-muted);margin-top:3px;">Reverifica este CPF periodicamente e avisa quando algo mudar (endereço, telefone, vínculos…).</div>
+                </div>
+                <button type="button" id="cip-btn-acompanhar" data-cpf="${cpfAcomp}" style="padding:8px 14px;border:none;border-radius:6px;background:var(--p3-blue-700);color:#fff;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;">🔔 Acompanhar</button>
+            </div>`;
+        }
+
+        // Contatos — telefones (com WhatsApp) e e-mails.
+        const tels = ex.telefones || [], mails = ex.emails || [];
+        if (tels.length || mails.length) {
+            h += '<div class="cip-card"><div class="cip-card-titulo">Contatos</div>';
+            if (tels.length) {
+                h += '<div style="margin-bottom:' + (mails.length ? '10px' : '0') + ';">';
+                tels.forEach(t => {
+                    const extras = [t.tipo, t.operadora, t.whatsapp ? '🟢 WhatsApp' : '', t.bloqueado ? 'bloqueado' : ''].filter(Boolean).map(esc).join(' · ');
+                    h += `<div style="font-size:13px;padding:3px 0;">📞 <b>${esc(t.numero)}</b>${extras ? ` <span style="font-size:11px;color:var(--p3-text-muted);">${extras}</span>` : ''}</div>`;
+                });
+                h += '</div>';
+            }
+            if (mails.length) {
+                mails.forEach(m => {
+                    h += `<div style="font-size:13px;padding:3px 0;">✉️ ${esc(m.email)}${m.score != null ? ` <span style="font-size:11px;color:var(--p3-text-muted);">confiança ${esc(m.score)}</span>` : ''}</div>`;
+                });
+            }
+            h += '</div>';
+        }
+
+        // Vínculos empregatícios (RAIS).
+        const emps = ex.empregos || [];
+        if (emps.length) {
+            h += `<div class="cip-card"><div class="cip-card-titulo">Vínculos empregatícios — ${emps.length}</div>`;
+            emps.forEach((e, i) => {
+                const periodo = [e.admissao ? 'desde ' + e.admissao : '', e.desligamento ? 'até ' + e.desligamento : (e.ativo ? '(ativo)' : '')].filter(Boolean).join(' ');
+                h += `<div style="padding:7px 0;${i > 0 ? 'border-top:1px dashed var(--p3-border);' : ''}">
+                    <div style="font-size:13px;">🏢 <b>${esc(e.empregador || '—')}</b>${e.cargo ? ' — ' + esc(e.cargo) : ''}</div>
+                    <div style="font-size:11px;color:var(--p3-text-muted);">${esc(periodo)}${e.cnpj ? ' · CNPJ ' + esc(e.cnpj) : ''}</div>
+                </div>`;
+            });
+            h += '</div>';
+        }
+
+        // PIX / contas bancárias.
+        const pix = (ex.pix || []).filter(k => k.banco || k.chave);
+        if (pix.length) {
+            h += `<div class="cip-card"><div class="cip-card-titulo">Chaves PIX / bancos — ${pix.length}</div>`;
+            pix.forEach((k, i) => {
+                const d = [k.banco, k.agencia ? 'ag. ' + k.agencia : '', k.conta ? 'conta ' + k.conta : '', k.chave ? 'chave ' + k.chave : '', k.tipo].filter(Boolean).map(esc).join(' · ');
+                h += `<div style="font-size:12.5px;padding:4px 0;${i > 0 ? 'border-top:1px dashed var(--p3-border);' : ''}">🏦 ${d}</div>`;
+            });
+            h += '</div>';
+        }
+
+        // Declarações de Imposto de Renda.
+        const ir = ex.ir || [];
+        if (ir.length) {
+            h += `<div class="cip-card"><div class="cip-card-titulo">Declarações de IR — ${ir.length}</div>`;
+            ir.forEach((d, i) => {
+                h += `<div style="font-size:12.5px;padding:4px 0;${i > 0 ? 'border-top:1px dashed var(--p3-border);' : ''}"><b>${esc(d.ano)}:</b> ${esc(d.situacao || '—')}${d.banco ? ' · ' + esc(d.banco) : ''}</div>`;
+            });
+            h += '</div>';
+        }
+
+        // Servidor público.
+        const serv = ex.servidor || [];
+        if (serv.length) {
+            h += `<div class="cip-card"><div class="cip-card-titulo">Vínculo com o serviço público — ${serv.length}</div>`;
+            serv.forEach((s, i) => {
+                const d = s.detalhes || {};
+                const resumo = [d['Cargo'] || d['Funcao'], d['Org lotacao'], d['Situacao'], d['Uf']].filter(Boolean).map(esc).join(' · ');
+                h += `<div style="font-size:12.5px;padding:4px 0;${i > 0 ? 'border-top:1px dashed var(--p3-border);' : ''}">👮 ${resumo}</div>`;
+            });
+            h += '</div>';
+        }
         return h;
     }
 
@@ -1406,8 +1810,168 @@
             </div>`;
         }
 
+        h += montarParentesHtml(r);
+        h += montarColegasHtml(r);
+
         if (!h) return '<div class="cip-vazio">Nenhum vínculo encontrado.</div>';
         return h;
+    }
+
+    // Parentes/vínculos familiares da fonte complementar — com CPF
+    // clicável (abre a consulta da pessoa) e foto (abre no lightbox).
+    // ────────────────────────────────────────────────────────────────
+    // ÁRVORE DE VÍNCULOS — grafo horizontal (pessoa central → categorias →
+    // nós), no estilo da fonte complementar. Dimensões em pixels + canvas
+    // rolável (scroll horizontal/vertical), cards em HTML (foreignObject).
+    // ────────────────────────────────────────────────────────────────
+    function montarArvoreVinculosHtml(r) {
+        const ex = r.cadastroExtra;
+        if (!ex) {
+            if (r._enriqStatus === 'carregando') return '<div class="cip-vazio">🔎 Montando a árvore assim que os dados complementares chegarem…</div>';
+            return '<div class="cip-vazio">Sem dados complementares para montar a árvore.</div>';
+        }
+        // Monta as categorias com seus nós (só as que têm dados).
+        const cats = [];
+        const parentes = (ex.parentes || []).map(p => ({
+            titulo: p.nome || '(sem nome)',
+            sub: ((p.descricao || p.tipo || 'vínculo')) + (p.inferido ? ' (inferido)' : ''),
+            info: p.cpf ? formatarCpf(String(p.cpf).replace(/\D/g, '')) : '',
+            foto: p.foto, cpf: p.cpf && String(p.cpf).replace(/\D/g, '').length === 11 ? String(p.cpf).replace(/\D/g, '') : '',
+        }));
+        if (parentes.length) cats.push({ nome: 'Família e domicílio', cor: '#2e6be6', itens: parentes });
+        const ends = (ex.enderecos || []).map(e => ({ titulo: e.endereco, sub: e.principal ? 'principal' : '', info: e.data ? ('atualizado ' + e.data) : '' }));
+        if (ends.length) cats.push({ nome: 'Endereços', cor: '#0b7285', itens: ends });
+        const tels = (ex.telefones || []).map(t => ({ titulo: t.numero, sub: [t.tipo, t.whatsapp ? 'WhatsApp' : ''].filter(Boolean).join(' · '), info: t.operadora || '' }));
+        if (tels.length) cats.push({ nome: 'Telefones', cor: '#2b8a3e', itens: tels });
+        const mails = (ex.emails || []).map(m => ({ titulo: m.email, sub: '', info: '' }));
+        if (mails.length) cats.push({ nome: 'E-mails', cor: '#862e9c', itens: mails });
+        const trab = [].concat(
+            (ex.colegas || []).map(c => ({ titulo: c.nome || '—', sub: c.relacao || 'colega', info: c.empresa || '', cpf: c.cpf && String(c.cpf).replace(/\D/g, '').length === 11 ? String(c.cpf).replace(/\D/g, '') : '' })),
+            (ex.empregos || []).map(e => ({ titulo: e.empregador || '—', sub: 'emprego', info: [e.admissao, e.desligamento].filter(Boolean).join(' → ') }))
+        );
+        if (trab.length) cats.push({ nome: 'Trabalho', cor: '#e8590c', itens: trab });
+        const pix = (ex.pix || []).filter(k => k.banco || k.chave).map(k => ({ titulo: k.banco || 'PIX', sub: k.agencia ? ('ag. ' + k.agencia) : '', info: k.chave || '' }));
+        if (pix.length) cats.push({ nome: 'Bancos / PIX', cor: '#5f3dc4', itens: pix });
+
+        if (!cats.length) return '<div class="cip-vazio">Sem vínculos complementares para montar a árvore.</div>';
+
+        // Layout em pixels.
+        const CARDW = 210, CARDH = 50, GAPY = 14, CATX = 300, LEAFX = 560, CENTERX = 24;
+        const TOT = cats.reduce((s, c) => s + c.itens.length, 0);
+        const H = Math.max(360, TOT * (CARDH + GAPY) + 40);
+        const W = LEAFX + CARDW + 40;
+        let y = 30;
+        const posCats = [];
+        let svg = '';
+        cats.forEach(cat => {
+            const ys = [];
+            cat.itens.forEach(it => {
+                const cy = y + CARDH / 2;
+                ys.push(cy);
+                it._y = cy;
+                y += CARDH + GAPY;
+            });
+            cat._y = ys.reduce((a, b) => a + b, 0) / ys.length;
+            y += 10;
+            posCats.push(cat);
+        });
+        const centerY = H / 2;
+        const curva = (x1, y1, x2, y2, cor) => `<path d="M ${x1} ${y1} C ${(x1 + x2) / 2} ${y1}, ${(x1 + x2) / 2} ${y2}, ${x2} ${y2}" fill="none" stroke="${cor}" stroke-width="1.5" opacity="0.5" />`;
+        // conectores centro→categoria e categoria→folhas
+        cats.forEach(cat => {
+            svg += curva(CENTERX + 150, centerY, CATX, cat._y, cat.cor);
+            cat.itens.forEach(it => { svg += curva(CATX + 150, cat._y, LEAFX, it._y, cat.cor); });
+        });
+        // card central
+        svg += `<foreignObject x="${CENTERX}" y="${centerY - 34}" width="170" height="68">
+            <div xmlns="http://www.w3.org/1999/xhtml" style="box-sizing:border-box;height:100%;background:#0f2742;color:#fff;border-radius:10px;padding:8px 10px;font:600 12px/1.25 Arial,sans-serif;display:flex;flex-direction:column;justify-content:center;">
+                <div style="font-size:10px;opacity:.7;">Consultado</div>
+                <div style="font-weight:700;">${esc(primeiroNome((r.pessoa && r.pessoa.nome) || '').slice(0, 22) || formatarCpf(r.cpf))}</div>
+                <div style="font-size:10px;opacity:.8;">${esc(formatarCpf(r.cpf))}</div>
+            </div></foreignObject>`;
+        // pills de categoria
+        cats.forEach(cat => {
+            svg += `<foreignObject x="${CATX}" y="${cat._y - 16}" width="150" height="32">
+                <div xmlns="http://www.w3.org/1999/xhtml" style="box-sizing:border-box;height:100%;background:${cat.cor}1a;border:1px solid ${cat.cor}55;color:${cat.cor};border-radius:16px;padding:0 12px;font:700 11px/1 Arial,sans-serif;display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                    <span>${esc(cat.nome)}</span><span style="background:${cat.cor};color:#fff;border-radius:10px;padding:1px 7px;font-size:10px;">${cat.itens.length}</span>
+                </div></foreignObject>`;
+        });
+        // cards folha
+        cats.forEach(cat => {
+            cat.itens.forEach(it => {
+                const click = it.cpf ? `onclick=\"P3ConsultaPessoaAbrirCpf('${it.cpf}')\" style=\"cursor:pointer;\"` : '';
+                const fotoHtml = it.foto ? `<img src=\"${it.foto}\" style=\"width:34px;height:34px;border-radius:6px;object-fit:cover;flex:0 0 auto;\"/>` : '';
+                svg += `<foreignObject x="${LEAFX}" y="${it._y - CARDH / 2}" width="${CARDW}" height="${CARDH}">
+                    <div xmlns="http://www.w3.org/1999/xhtml" ${click} title="${esc(it.titulo)}" style="box-sizing:border-box;height:100%;background:var(--p3-surface,#fff);border:1px solid ${cat.cor}55;border-left:3px solid ${cat.cor};border-radius:8px;padding:5px 9px;font:400 11px/1.2 Arial,sans-serif;display:flex;align-items:center;gap:8px;overflow:hidden;">
+                        ${fotoHtml}
+                        <div style="min-width:0;flex:1;">
+                            <div style="font-weight:700;color:#1b3350;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(it.titulo)}</div>
+                            <div style="font-size:10px;color:#6b7684;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc([it.sub, it.info].filter(Boolean).join(' · '))}</div>
+                        </div>
+                    </div></foreignObject>`;
+            });
+        });
+        return `<div class="cip-card">
+            <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:8px;font-size:11px;color:var(--p3-text-muted);">
+                ${cats.map(c => `<span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:10px;height:10px;border-radius:50%;background:${c.cor};display:inline-block;"></span>${esc(c.nome)}</span>`).join('')}
+            </div>
+            <div style="overflow:auto;max-height:600px;border:1px solid var(--p3-border);border-radius:8px;background:var(--p3-bg);">
+                <svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" style="display:block;">${svg}</svg>
+            </div>
+            <p style="font-size:11px;color:var(--p3-text-muted);margin-top:8px;">Arraste/role para navegar. Cards com CPF são clicáveis — abrem a consulta da pessoa.</p>
+        </div>`;
+    }
+
+    function montarParentesHtml(r) {
+        const lista = (r.cadastroExtra && r.cadastroExtra.parentes) || [];
+        if (!lista.length) return '';
+        let h = `<div class="cip-card"><div class="cip-card-titulo">Parentes e familiares — ${lista.length}</div>
+            <p style="font-size:11.5px;color:var(--p3-text-muted);margin-bottom:10px;">
+                Vínculos familiares identificados — linhas com CPF são clicáveis pra consultar a pessoa diretamente.
+            </p>`;
+        lista.forEach((p, i) => {
+            const temCpf = p.cpf && String(p.cpf).replace(/\D/g, '').length === 11;
+            const cpfLimpo = temCpf ? String(p.cpf).replace(/\D/g, '') : '';
+            const foto = p.foto ? `<img src="${p.foto}" alt="" title="Ampliar" style="width:44px;height:44px;border-radius:6px;object-fit:cover;cursor:pointer;flex:0 0 auto;" onclick="P3ConsultaPessoaAbrirFotoURL('${(p.foto || '').replace(/'/g, "\\'")}')">` : '<div style="width:44px;height:44px;border-radius:6px;background:var(--p3-bg);flex:0 0 auto;"></div>';
+            const descr = (p.descricao || p.tipo || '') + (p.inferido ? ' (inferido)' : '');
+            const sub = [descr, p.nascimento ? 'nasc. ' + p.nascimento : '', (p.idade != null ? p.idade + ' anos' : ''), p.falecido ? '† falecido' : ''].filter(Boolean).join(' · ');
+            const nomeHtml = temCpf
+                ? `<span class="cip-pessoa-link" onclick="P3ConsultaPessoaAbrirCpf('${cpfLimpo}')" title="Consultar essa pessoa">${esc(p.nome || '—')}</span>`
+                : esc(p.nome || '—');
+            const tels = (p.telefones || []).length ? `<div style="font-size:11px;color:var(--p3-text-muted);">📞 ${(p.telefones || []).map(esc).join(' · ')}</div>` : '';
+            const endr = p.endereco ? `<div style="font-size:11px;color:var(--p3-text-muted);">📍 ${esc(p.endereco)}</div>` : '';
+            const indic = (p.indicios && p.indicios.length) ? `<div style="font-size:10.5px;color:#8a6100;">🔎 indícios: ${(p.indicios || []).map(esc).join('; ')}</div>` : '';
+            h += `<div style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;${i > 0 ? 'border-top:1px dashed var(--p3-border);' : ''}">
+                ${foto}
+                <div style="min-width:0;">
+                    <div style="font-size:13px;color:var(--p3-text);">${nomeHtml}${temCpf ? ` <span style="font-size:11px;color:var(--p3-text-muted);">${esc(formatarCpf(cpfLimpo))}</span>` : ''}</div>
+                    <div style="font-size:11px;color:var(--p3-text-muted);">${esc(sub)}</div>
+                    ${tels}${endr}${indic}
+                </div>
+            </div>`;
+        });
+        return h + '</div>';
+    }
+
+    // Possíveis colegas de trabalho / mesma lotação.
+    function montarColegasHtml(r) {
+        const lista = (r.cadastroExtra && r.cadastroExtra.colegas) || [];
+        if (!lista.length) return '';
+        let h = `<div class="cip-card"><div class="cip-card-titulo">Relações de trabalho — ${lista.length}</div>`;
+        lista.forEach((c, i) => {
+            const temCpf = c.cpf && String(c.cpf).replace(/\D/g, '').length === 11;
+            const cpfLimpo = temCpf ? String(c.cpf).replace(/\D/g, '') : '';
+            const nomeHtml = temCpf
+                ? `<span class="cip-pessoa-link" onclick="P3ConsultaPessoaAbrirCpf('${cpfLimpo}')" title="Consultar essa pessoa">${esc(c.nome || '—')}</span>`
+                : esc(c.nome || '—');
+            const sub = [c.relacao, c.empresa].filter(Boolean).map(esc).join(' · ');
+            const tels = (c.telefones || []).length ? `<div style="font-size:11px;color:var(--p3-text-muted);">📞 ${(c.telefones || []).map(esc).join(' · ')}</div>` : '';
+            h += `<div style="padding:8px 0;${i > 0 ? 'border-top:1px dashed var(--p3-border);' : ''}">
+                <div style="font-size:13px;">${nomeHtml}${temCpf ? ` <span style="font-size:11px;color:var(--p3-text-muted);">${esc(formatarCpf(cpfLimpo))}</span>` : ''}</div>
+                <div style="font-size:11px;color:var(--p3-text-muted);">${esc(sub)}</div>${tels}
+            </div>`;
+        });
+        return h + '</div>';
     }
 
     // ────────────────────────────────────────────────────────────────
@@ -1442,6 +2006,9 @@
         // populado depois que o usuário usa o botão "Buscar unidade
         // consumidora" nessa mesma aba, então normalmente vem vazio.
         (r.enderecosEquatorial || []).forEach(e => adicionar(e.endereco, null, { origem: 'Equatorial', uc: e.uc, pontoReferencia: e.pontoReferencia }));
+        // Endereços da fonte cadastral complementar (com data e coordenadas).
+        ((r.cadastroExtra && r.cadastroExtra.enderecos) || []).forEach(e => adicionar(
+            e.endereco, e.data, { principal: e.principal, lat: e.lat, lng: e.lng }));
         return lista;
     }
     // Endereços APROXIMADOS (Supabase, ver buscar_enderecos_aproximados_pessoa
@@ -2017,6 +2584,54 @@
         if (btnEquatorial) {
             btnEquatorial.addEventListener('click', () => buscarEquatorialAcao(r));
         }
+        const btnAtivar = document.getElementById('cip-btn-ativar-enriq');
+        if (btnAtivar) {
+            btnAtivar.addEventListener('click', async () => {
+                btnAtivar.disabled = true;
+                const txt = btnAtivar.textContent;
+                btnAtivar.textContent = '🪟 Abrindo login… conclua na janela';
+                try {
+                    const resp = await P3AtualizadorLocal.ativarEnriquecimento();
+                    if (resp && resp.ok) {
+                        btnAtivar.textContent = '✅ Ativado — buscando dados…';
+                        const aba = abaConsultaAtiva();
+                        if (aba) await reenriquecerAba(aba);
+                    } else {
+                        btnAtivar.disabled = false;
+                        btnAtivar.textContent = txt;
+                        alert('Não foi possível ativar: ' + ((resp && resp.erro) || 'tente novamente.'));
+                    }
+                } catch (e) {
+                    btnAtivar.disabled = false;
+                    btnAtivar.textContent = txt;
+                    alert('Erro: ' + e.message);
+                }
+            });
+        }
+        const btnAcompanhar = document.getElementById('cip-btn-acompanhar');
+        if (btnAcompanhar) {
+            btnAcompanhar.addEventListener('click', async () => {
+                const cpf = btnAcompanhar.dataset.cpf;
+                btnAcompanhar.disabled = true;
+                const txt = btnAcompanhar.textContent;
+                btnAcompanhar.textContent = '⏳ Ativando…';
+                try {
+                    const resp = await P3AtualizadorLocal.acompanhar(cpf, 'pessoas', 7);
+                    if (resp && resp.ok) {
+                        btnAcompanhar.textContent = '✅ Em acompanhamento';
+                        btnAcompanhar.style.background = '#1e6b34';
+                    } else {
+                        btnAcompanhar.disabled = false;
+                        btnAcompanhar.textContent = txt;
+                        alert('Não foi possível ativar o acompanhamento: ' + ((resp && resp.erro) || 'tente novamente.'));
+                    }
+                } catch (e) {
+                    btnAcompanhar.disabled = false;
+                    btnAcompanhar.textContent = txt;
+                    alert('Erro: ' + e.message);
+                }
+            });
+        }
         document.querySelectorAll('.cip-denuncia-vermais').forEach(btn => {
             btn.addEventListener('click', () => {
                 const i = Number(btn.dataset.idx);
@@ -2456,7 +3071,6 @@
         { id: 'inteligencia', titulo: 'Informações de Inteligência', label: '🕵️ Inteligência', render: r => renderInteligencia(r, true) },
         { id: 'orcrim', titulo: 'ORCRIM', label: '🎯 ORCRIM', render: r => renderOrcrim(r) },
         { id: 'relint', titulo: 'RELINT', label: '📋 RELINT', render: r => renderRelintParaImpressao(r) },
-        { id: 'webmii', titulo: 'Busca na Web', label: '🌐 Busca na Web', render: r => renderWebmii(r) },
         { id: 'timeline', titulo: 'Linha do Tempo', label: '🕐 Linha do Tempo', render: r => renderTimeline(r) },
     ];
     const CIP_IMPRESSAO_LOCALSTORAGE_KEY = 'p3_cip_secoes_impressao';
@@ -2503,32 +3117,41 @@
         _cipGarantirDomImpressao();
         const raiz = document.getElementById('cip-print-raiz');
         const p = r.pessoa || {};
-        const agora = new Date();
-        const agoraFmt = String(agora.getDate()).padStart(2, '0') + '/' + String(agora.getMonth() + 1).padStart(2, '0') + '/' + agora.getFullYear() +
-            ' ' + String(agora.getHours()).padStart(2, '0') + ':' + String(agora.getMinutes()).padStart(2, '0');
+        const fmtDataHora = (d) => d ? (String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear()
+            + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')) : '—';
+        const agoraFmt = fmtDataHora(new Date());
+        const consultaFmt = r.consultadoEm ? fmtDataHora(new Date(r.consultadoEm)) : agoraFmt;
+        const ses = (window.P3 && P3.getSession) ? P3.getSession() : null;
+        const operador = ses ? [ses.graduacao, ses.nomeGuerra].filter(Boolean).join(' ') : '—';
+        const ref = (r.consultaId || r.consultadoEm || '').toString().replace(/[^a-zA-Z0-9]/g, '').slice(0, 10).toUpperCase() || '—';
 
-        let html = `<div class="cpp-capa">
-            <div class="cpp-capa-header">
-                <img src="../img/brasao.png" alt="Brasão 10º BPM">
-                <div class="cpp-capa-org"><h1>SISTEMA DE GERENCIAMENTO P3</h1><h2>10º BATALHÃO DE POLÍCIA MILITAR DE ALAGOAS</h2></div>
+        let html = `<div class="cpp-doc-head">
+            <div class="cpp-head-row">
+                <img class="cpp-brasao" src="../img/brasao.png" alt="Brasão" onerror="this.style.visibility='hidden'">
+                <div class="cpp-head-org">
+                    <div class="cpp-head-l1">POLÍCIA MILITAR DO ESTADO DE ALAGOAS</div>
+                    <div class="cpp-head-l2">10º BATALHÃO DE POLÍCIA MILITAR</div>
+                    <div class="cpp-head-l3">Seção de Planejamento, Ensino e Instrução — P3 · Sistema de Gerenciamento P3</div>
+                </div>
             </div>
-            <div class="cpp-capa-titulo">
-                <h3>CONSULTA INTEGRADA DE PESSOAS</h3>
-                <p>Identificação, CNH, vínculos, endereços, ocorrências, mandados, processos e veículos consolidados</p>
-            </div>
-            <div class="cpp-capa-meta">
-                <span>👤 ${esc(p.nome || '(nome não encontrado)')}</span>
-                <span>📄 CPF ${esc(formatarCpf(r.cpf))}</span>
-                <span>🖨️ Impresso em ${agoraFmt}</span>
-            </div>
+            <div class="cpp-classif">USO RESTRITO · DOCUMENTO DE APOIO À INTELIGÊNCIA · ACESSO LIMITADO À FUNÇÃO</div>
+            <div class="cpp-doc-titulo">CONSULTA INTEGRADA DE PESSOAS</div>
+            <table class="cpp-meta">
+                <tr><th>Pessoa</th><td>${esc(p.nome || '—')}</td><th>CPF</th><td>${esc(formatarCpf(r.cpf))}</td></tr>
+                <tr><th>Nascimento</th><td>${esc(p.dataNascimento || '—')}</td><th>Referência</th><td>${esc(ref)}</td></tr>
+                <tr><th>Realizada em</th><td>${esc(consultaFmt)}</td><th>Emitido em</th><td>${esc(agoraFmt)} · ${esc(operador)}</td></tr>
+            </table>
         </div>`;
 
         let n = 1;
         secoes.forEach(s => { html += _cipMontarSecao(n++, s.titulo, s.render(r)); });
 
-        html += `<div class="cpp-rodape">
-            <div><strong>Sistema P3</strong> — 10º Batalhão de Polícia Militar<br>Seção de Planejamento, Ensino e Instrução — P3/10ºBPM</div>
-            <div style="text-align:right;">Consulta realizada em ${esc(r.consultadoEm)}</div>
+        html += `<div class="cpp-doc-rodape">
+            <div class="cpp-rodape-notice">Documento gerado automaticamente pelo Sistema de Gerenciamento P3 a partir das bases consultadas na data e hora indicadas. Uso restrito à finalidade funcional; dados de terceiros tratados conforme a Lei Geral de Proteção de Dados (LGPD). As informações podem ter sido atualizadas após a consulta — confirme sempre na fonte oficial competente antes de qualquer ato formal.</div>
+            <div class="cpp-rodape-row">
+                <div><strong>Sistema P3</strong> — 10º BPM / PMAL · Seção P3<br>Consulta realizada em ${esc(consultaFmt)} · Ref. ${esc(ref)}</div>
+                <div class="cpp-assinatura"><div class="linha"></div>${esc(operador)}<br><span style="font-size:8px;color:#7a8290;">Responsável pela consulta</span></div>
+            </div>
         </div>`;
 
         raiz.innerHTML = html;
@@ -2619,6 +3242,7 @@
 
         document.getElementById('cip-btn-consultar').addEventListener('click', consultar);
         document.getElementById('cip-btn-imprimir').addEventListener('click', abrirModalImprimir);
+        { const bh = document.getElementById('cip-btn-historico'); if (bh) bh.addEventListener('click', abrirHistoricoModal); }
         document.getElementById('cip-mi-confirmar-btn').addEventListener('click', confirmarImprimir);
         document.getElementById('cip-mi-marcar-todos').addEventListener('click', () => {
             document.querySelectorAll('.cip-mi-check').forEach(el => { el.checked = true; });

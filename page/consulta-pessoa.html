@@ -359,24 +359,50 @@
        regra da tela — ver comentário no topo de js/consulta-pessoa.js). */
     #cip-print-raiz { display: none; }
     @media print {
+      @page { margin: 13mm 11mm 15mm; }
       body > *:not(#cip-print-raiz) { display: none !important; }
-      #cip-print-raiz { display: block !important; font-family: Arial, Helvetica, sans-serif; color: #1a1f36; background: #fff; padding: 1rem; }
-      #cip-print-raiz .cpp-capa { background: linear-gradient(135deg, #0a1f4d 0%, #1a3a6e 60%, #0d2a5c 100%); border-radius: .75rem; padding: 1.75rem 1.5rem; color: #fff; margin-bottom: 1.25rem; display: flex; flex-direction: column; }
-      #cip-print-raiz .cpp-capa-header { display: flex; flex-direction: row; align-items: center; gap: 1rem; margin-bottom: 1.1rem; }
-      #cip-print-raiz .cpp-capa-header img { height: 3.5rem; }
-      #cip-print-raiz .cpp-capa-org h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: .04em; }
-      #cip-print-raiz .cpp-capa-org h2 { font-size: .8rem; opacity: .7; margin-top: .25rem; font-weight: 400; }
-      #cip-print-raiz .cpp-capa-titulo { border-top: .0625rem solid rgba(255,255,255,.25); padding-top: 1rem; margin-top: .75rem; display: flex; flex-direction: column; }
-      #cip-print-raiz .cpp-capa-titulo h3 { font-size: 1.1rem; font-weight: 700; letter-spacing: .04em; }
-      #cip-print-raiz .cpp-capa-titulo p { font-size: .8rem; opacity: .65; margin-top: .3rem; }
-      #cip-print-raiz .cpp-capa-meta { display: flex; flex-direction: row; flex-wrap: wrap; gap: .4rem 1.25rem; margin-top: 1rem; font-size: .78rem; opacity: .8; }
-      #cip-print-raiz .cpp-secao { page-break-inside: avoid; margin-bottom: 1.5rem; }
-      #cip-print-raiz .cpp-secao-titulo { display: flex; align-items: flex-start; gap: .8rem; margin-bottom: .75rem; padding-bottom: .6rem; border-bottom: .125rem solid #e8ecf5; }
-      #cip-print-raiz .cpp-secao-numero { width: 2rem; height: 2rem; border-radius: 50%; background: #0a448f; color: #fff; display: flex; align-items: center; justify-content: center; font-size: .85rem; font-weight: 700; flex-shrink: 0; }
-      #cip-print-raiz .cpp-secao-titulo h2 { font-size: .92rem; font-weight: 700; color: #0a1f4d; }
-      #cip-print-raiz .cpp-conteudo { font-size: .78rem; }
+      #cip-print-raiz { display: block !important; font-family: Arial, Helvetica, sans-serif; color: #1b2330; background: #fff; font-size: 10.4px; line-height: 1.5; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+      /* ── LETTERHEAD (cabeçalho institucional) ── */
+      #cip-print-raiz .cpp-doc-head { border-bottom: 3px double #0a2f52; padding-bottom: 11px; margin-bottom: 6px; }
+      #cip-print-raiz .cpp-head-row { display: flex; align-items: center; gap: 14px; }
+      #cip-print-raiz .cpp-head-row img.cpp-brasao { height: 56px; width: auto; }
+      #cip-print-raiz .cpp-head-org { flex: 1; text-align: center; }
+      #cip-print-raiz .cpp-head-l1 { font-size: 11px; font-weight: 700; letter-spacing: .09em; color: #0a2f52; }
+      #cip-print-raiz .cpp-head-l2 { font-size: 13.5px; font-weight: 800; letter-spacing: .05em; color: #0a1f3d; margin-top: 1px; }
+      #cip-print-raiz .cpp-head-l3 { font-size: 9px; color: #5a6578; letter-spacing: .05em; margin-top: 3px; text-transform: uppercase; }
+      #cip-print-raiz .cpp-classif { margin-top: 9px; text-align: center; font-size: 8.5px; font-weight: 700; letter-spacing: .16em; color: #8a1f1f; border: 1px solid #d9b3b3; background: #fbf0f0; padding: 3px; border-radius: 3px; }
+      #cip-print-raiz .cpp-doc-titulo { text-align: center; font-size: 14.5px; font-weight: 800; letter-spacing: .07em; color: #0a1f3d; margin: 11px 0 9px; }
+      #cip-print-raiz table.cpp-meta { width: 100%; border-collapse: collapse; font-size: 9.6px; margin-bottom: 4px; }
+      #cip-print-raiz table.cpp-meta th { background: #eef2f8; color: #33415c; text-align: left; font-weight: 700; padding: 4px 8px; border: 1px solid #c9d2e3; width: 17%; white-space: nowrap; text-transform: uppercase; letter-spacing: .02em; font-size: 8.6px; }
+      #cip-print-raiz table.cpp-meta td { padding: 4px 8px; border: 1px solid #c9d2e3; }
+
+      /* ── SEÇÕES ── */
+      #cip-print-raiz .cpp-secao { margin-bottom: 13px; }
+      #cip-print-raiz .cpp-secao-titulo { display: flex; align-items: center; gap: 9px; margin: 16px 0 8px; padding-bottom: 5px; border-bottom: 1.5px solid #0a2f52; }
+      #cip-print-raiz .cpp-secao-numero { min-width: 18px; height: 18px; padding: 0 4px; border-radius: 3px; background: #0a2f52; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; }
+      #cip-print-raiz .cpp-secao-titulo h2 { font-size: 11.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #0a2f52; }
+      #cip-print-raiz .cpp-conteudo { font-size: 10.2px; }
+
+      /* ── ACHATA os cards da tela em blocos de documento ── */
+      #cip-print-raiz .cip-card { background: #fff !important; border: 1px solid #cbd4e4 !important; border-radius: 5px !important; box-shadow: none !important; padding: 9px 11px !important; margin: 0 0 8px !important; page-break-inside: avoid; }
+      #cip-print-raiz .cip-card-titulo { color: #0a2f52 !important; font-weight: 700 !important; font-size: 10px !important; text-transform: uppercase; letter-spacing: .03em; border-bottom: 1px solid #e3e8f2; padding-bottom: 4px; margin-bottom: 7px !important; }
+      #cip-print-raiz .cip-kv { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 18px; }
+      #cip-print-raiz .cip-kv > div { font-size: 10px; }
+      #cip-print-raiz table { width: 100%; border-collapse: collapse; font-size: 9.4px; margin-top: 4px; }
+      #cip-print-raiz th { background: #eef2f8 !important; color: #33415c !important; text-align: left; padding: 4px 6px; border: 1px solid #d3dbe8; font-size: 8.6px; text-transform: uppercase; letter-spacing: .02em; }
+      #cip-print-raiz td { padding: 4px 6px; border: 1px solid #e1e6f0; vertical-align: top; }
+      #cip-print-raiz .cip-pessoa-link { color: #0a2f52 !important; text-decoration: none; font-weight: 600; }
+      #cip-print-raiz .cip-vazio { color: #6b7482; font-style: italic; padding: 6px 0; }
+      #cip-print-raiz img { max-width: 100%; }
       #cip-print-raiz button, #cip-print-raiz input, #cip-print-raiz select { display: none !important; }
-      #cip-print-raiz .cpp-rodape { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: .5rem; border-top: .125rem solid #e8ecf5; margin-top: 1.5rem; padding-top: .85rem; font-size: .72rem; color: #9ea3b5; line-height: 1.6; }
+
+      /* ── RODAPÉ oficial ── */
+      #cip-print-raiz .cpp-doc-rodape { border-top: 2px solid #0a2f52; margin-top: 16px; padding-top: 9px; page-break-inside: avoid; }
+      #cip-print-raiz .cpp-rodape-notice { font-size: 8.3px; color: #6b7482; line-height: 1.55; text-align: justify; }
+      #cip-print-raiz .cpp-rodape-row { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 18px; font-size: 9px; color: #4a5568; }
+      #cip-print-raiz .cpp-assinatura { text-align: center; }
+      #cip-print-raiz .cpp-assinatura .linha { border-top: 1px solid #33415c; width: 210px; margin: 0 auto 3px; }
     }
   </style>
 </head>
@@ -427,6 +453,7 @@
         <div class="cip-busca" id="cip-busca-cpf">
           <input type="text" id="cip-input-cpf" placeholder="CPF (só números ou com pontuação)" inputmode="numeric">
           <button type="button" id="cip-btn-consultar">Consultar</button>
+          <button type="button" id="cip-btn-historico" title="Consultas salvas (ver/imprimir sem refazer)">🕘 Histórico</button>
           <button type="button" id="cip-btn-imprimir" disabled title="Consulte uma pessoa primeiro">🖨️ Imprimir</button>
         </div>
 

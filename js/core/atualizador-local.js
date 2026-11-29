@@ -461,6 +461,101 @@
                 return resultadoFinal.alvos;
             }
 
+            // Enriquecimento cadastral (fonte complementar) — nomes NEUTROS
+            // de propósito: nada aqui revela a origem dos dados. Devolve os
+            // dados já normalizados pro formato do Sistema P3 (ver
+            // enriquecimento.py / enriquecimento_normalizar.py no backend).
+            async function enriquecerStatus() {
+                try {
+                    const resp = await fetch(`${URL_BASE}/enriquecimento/status`);
+                    if (resp.status === 404) return { ok: false, indisponivel: true };
+                    return resp.json();
+                } catch (e) { return { ok: false, indisponivel: true }; }
+            }
+            async function enriquecerConfigurar(email, senha) {
+                const resp = await fetch(`${URL_BASE}/enriquecimento/configurar`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: email, senha: senha }),
+                });
+                if (resp.status === 404) return { ok: false, erro: 'Atualize o executável do Sistema P3.' };
+                return resp.json();
+            }
+            // tipo: 'pessoa' (por CPF) | 'veiculo' (por placa/chassi).
+            async function enriquecer(tipo, entrada) {
+                try {
+                    const qs = new URLSearchParams({ tipo: tipo || 'pessoa', entrada: entrada || '' }).toString();
+                    const resp = await fetch(`${URL_BASE}/enriquecimento/consultar?${qs}`);
+                    if (resp.status === 404) return { ok: false, indisponivel: true };
+                    if (resp.status === 503) return { ok: false, indisponivel: true };
+                    return resp.json();
+                } catch (e) { return { ok: false, indisponivel: true, erro: String(e && e.message || e) }; }
+            }
+            // Ativação (login/reautorização) — abre uma janela de navegador
+            // real; só funciona dentro do app desktop. Pode demorar (aguarda
+            // o login concluir). Devolve {ok} ou {ok:false, erro}.
+            async function ativarEnriquecimento() {
+                try {
+                    const resp = await fetch(`${URL_BASE}/enriquecimento/ativar`, { method: 'POST' });
+                    if (resp.status === 404) return { ok: false, erro: 'Atualize o executável do Sistema P3.' };
+                    return resp.json();
+                } catch (e) { return { ok: false, erro: String(e && e.message || e) }; }
+            }
+            // Histórico local das consultas integradas (ver historico_consultas.py).
+            // Pré-checa o token do enriquecimento ANTES da consulta (abre o
+            // webview só se precisar reautenticar). Cacheado no backend.
+            async function garantirEnriquecimento() {
+                try {
+                    const resp = await fetch(`${URL_BASE}/enriquecimento/garantir`, { method: 'POST' });
+                    if (resp.status === 404 || resp.status === 503) return { ok: false, indisponivel: true };
+                    return resp.json();
+                } catch (e) { return { ok: false, indisponivel: true }; }
+            }
+            async function historicoSalvar(r, id) {
+                try {
+                    const resp = await fetch(`${URL_BASE}/historico/salvar`, {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ r: r, id: id || null }),
+                    });
+                    if (!resp.ok) return { ok: false };
+                    return resp.json();
+                } catch (e) { return { ok: false }; }
+            }
+            async function historicoListar() {
+                try { const resp = await fetch(`${URL_BASE}/historico/listar`); if (!resp.ok) return { ok: false, itens: [] }; return resp.json(); }
+                catch (e) { return { ok: false, itens: [] }; }
+            }
+            async function historicoObter(id) {
+                try { const resp = await fetch(`${URL_BASE}/historico/obter?id=${encodeURIComponent(id)}`); return resp.json(); }
+                catch (e) { return { ok: false, erro: String(e && e.message || e) }; }
+            }
+            async function historicoRecente(cpf, dias) {
+                try { const resp = await fetch(`${URL_BASE}/historico/recente?cpf=${encodeURIComponent(cpf)}&dias=${dias || 7}`); if (!resp.ok) return { ok: false, encontrado: false }; return resp.json(); }
+                catch (e) { return { ok: false, encontrado: false }; }
+            }
+            async function historicoRemover(id) {
+                try { const resp = await fetch(`${URL_BASE}/historico/remover?id=${encodeURIComponent(id)}`, { method: 'DELETE' }); return resp.json(); }
+                catch (e) { return { ok: false }; }
+            }
+            async function acompanhar(documento, modulo, frequenciaDias) {
+                const resp = await fetch(`${URL_BASE}/enriquecimento/acompanhar`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ documento: documento, modulo: modulo || 'pessoas', frequencia_dias: frequenciaDias || 7 }),
+                });
+                if (resp.status === 404) return { ok: false, erro: 'Atualize o executável do Sistema P3.' };
+                return resp.json();
+            }
+            async function listarAcompanhamentos() {
+                try {
+                    const resp = await fetch(`${URL_BASE}/enriquecimento/acompanhamentos`);
+                    if (!resp.ok) return { ok: false, itens: [] };
+                    return resp.json();
+                } catch (e) { return { ok: false, itens: [] }; }
+            }
+            async function removerAcompanhamento(id) {
+                const resp = await fetch(`${URL_BASE}/enriquecimento/acompanhar/${encodeURIComponent(id)}`, { method: 'DELETE' });
+                return resp.json();
+            }
+
             global.P3AtualizadorLocal = {
                 URL_BASE: URL_BASE,
                 disponivel: disponivel,
@@ -492,5 +587,18 @@
                 importarHarCerbero: importarHarCerbero,
                 importarCaminhoLocalCerbero: importarCaminhoLocalCerbero,
                 gerarRelopMandado: gerarRelopMandado,
+                enriquecerStatus: enriquecerStatus,
+                enriquecerConfigurar: enriquecerConfigurar,
+                enriquecer: enriquecer,
+                ativarEnriquecimento: ativarEnriquecimento,
+                garantirEnriquecimento: garantirEnriquecimento,
+                historicoSalvar: historicoSalvar,
+                historicoListar: historicoListar,
+                historicoObter: historicoObter,
+                historicoRecente: historicoRecente,
+                historicoRemover: historicoRemover,
+                acompanhar: acompanhar,
+                listarAcompanhamentos: listarAcompanhamentos,
+                removerAcompanhamento: removerAcompanhamento,
             };
         })(window);

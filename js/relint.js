@@ -462,9 +462,35 @@
         const txt = botao ? botao.textContent : '';
         try {
             a.consultando = true;
+            // Pré-checa o token da fonte complementar ANTES do CAD (abre o
+            // webview só se precisar reautenticar) — evita janela durante o
+            // stream do CAD. Cacheado no backend.
+            let podeEnriquecer = false;
+            try {
+                if (P3AtualizadorLocal.garantirEnriquecimento) {
+                    if (botao) botao.textContent = '🔑 Verificando fonte…';
+                    const g = await P3AtualizadorLocal.garantirEnriquecimento();
+                    podeEnriquecer = !!(g && g.ok);
+                }
+            } catch (e) { podeEnriquecer = false; }
+
             const r = await P3AtualizadorLocal.consultarPessoaStream(cpf, ev => { if (botao && ev.fonte) botao.textContent = `⏳ ${ev.fonte}…`; });
             a.consultaRaw = r || {};
+
+            // Enriquecimento cadastral complementar (depois do CAD) — alimenta
+            // a análise do RELINT com endereços, telefones, parentes, etc.
+            if (podeEnriquecer && P3AtualizadorLocal.enriquecer) {
+                if (botao) botao.textContent = '🔎 Dados complementares…';
+                try {
+                    const resp = await P3AtualizadorLocal.enriquecer('pessoa', cpf);
+                    if (resp && resp.ok && resp.dados) a.consultaRaw.cadastroExtra = resp.dados;
+                } catch (e) { /* segue sem o complementar */ }
+            }
+            // Guarda a consulta no histórico (ver/imprimir/reaproveitar depois).
+            try { if (P3AtualizadorLocal.historicoSalvar) P3AtualizadorLocal.historicoSalvar(a.consultaRaw); } catch (e) { /* histórico indisponível */ }
+
             a.consulta = resumirConsulta(a.consultaRaw);
+            if (a.consultaRaw.cadastroExtra) a.consulta.cadastroExtra = a.consultaRaw.cadastroExtra;
             a.detalhes = {};
             // padrão: todas as seções entram no Anexo B; ocorrências detalhadas = nenhuma
             a.sel.cb = new Set(['fotos', 'cad', 'ppe', 'pc', 'end', 'vinc', 'bnmp', 'proc', 'tempo']);

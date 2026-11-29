@@ -196,7 +196,9 @@
           titulo: 'Calendário de operações (OPO) e eventos, resultados, estatísticas e relatório' },
         // Módulo P2 (sistema próprio) — só 10º BPM e perfil P2 ou ADM.
         { id: 'p2-inteligencia', domId: 'nav-p2', href: 'page/p2.html', label: 'P2 Inteligência',
-          icone: 'https://img.icons8.com/ios/50/spy.png', w: 48, h: 48,
+          // Ícone LOCAL embutido (SVG data-URI) — o spy.png do icons8 não carregava
+          // (ícone quebrado no nav, relatado 29/11/2026). Data-URI nunca quebra, offline inclusive.
+          icone: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMDAwIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTEuNSAxMlM1IDUgMTIgNXMxMC41IDcgMTAuNSA3LTMuNSA3LTEwLjUgN1MxLjUgMTIgMS41IDEyeiIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTIiIHI9IjMuMiIvPjwvc3ZnPg==', w: 48, h: 48,
           titulo: 'Seção de Inteligência (P2) — módulo próprio',
           condicao: function (s) { return !!s && s.unidadeId === '10bpm' && (s.nivel === 'p2' || s.nivel === 'admin'); } },
         { id: 'cadastro-ocorrencias', href: 'page/cadastroocorrencias.html', label: 'Cadastro de Ocorrências',
