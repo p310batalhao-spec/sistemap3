@@ -781,13 +781,13 @@
         if (!prontos.length) { alert('Adicione ao menos um alvo.'); return; }
         let st = null;
         try { st = await api('/gemini/status'); } catch (e) { alert('Atualizador local indisponível — abra o Sistema P3 (exe) com login P2/ADMIN.'); return; }
-        if (!st || !st.configurado) { if (confirm('A chave da API do Gemini ainda não foi configurada neste computador. Configurar agora?')) await configurarChaveGemini(); return; }
+        if (!st || !st.configurado) { alert('A IA do Xerife (análise avançada) não está disponível neste computador.'); return; }
         const faltam = prontos.filter(a => !a.consulta && String(a.ficha.dados.cpf || '').replace(/\D/g, '').length === 11);
-        if (faltam.length && confirm(`Consultar antes CAD, BNMP e Tribunais de ${faltam.length} alvo(s) ainda não consultado(s)? (recomendado — o Gemini analisa tudo o que estiver reunido)`)) {
+        if (faltam.length && confirm(`Consultar antes CAD, BNMP e Tribunais de ${faltam.length} alvo(s) ainda não consultado(s)? (recomendado — o Xerife analisa tudo o que estiver reunido)`)) {
             for (let i = 0; i < faltam.length; i++) { botao.textContent = `⏳ Consultando ${i + 1}/${faltam.length}…`; await consultarIntegrada(faltam[i]); }
         }
-        const instrucoes = prompt('Orientações adicionais ao Gemini (opcional) — ex.: "foco no tráfico no bairro X", "destacar a liderança":', '') || '';
-        const txt = botao.textContent; botao.disabled = true; botao.textContent = '✨ Gemini analisando… (pode levar 1–2 min)';
+        const instrucoes = prompt('Orientações adicionais ao Xerife (opcional) — ex.: "foco no tráfico no bairro X", "destacar a liderança":', '') || '';
+        const txt = botao.textContent; botao.disabled = true; botao.textContent = '🐺 Xerife analisando… (pode levar 1–2 min)';
         try {
             const alvos = prontos.map(a => {
                 let x = null;
@@ -804,8 +804,8 @@
             const assunto = document.querySelector('[data-cab="assunto"]');
             if (assunto && !val(assunto.value) && r.assunto) assunto.value = r.assunto;
             const alertas = (r.paragrafos || []).filter(p => p.alerta).length;
-            alert(`✨ Relatório redigido pelo Gemini (${r.modelo}) — risco global ${r.risco_global}.${alertas ? `\n⚠️ ${alertas} parágrafo(s) destacado(s) em amarelo para conferência (número não encontrado nos dados).` : ''}${r.observacoes_ao_analista ? '\n\nObservações ao analista: ' + r.observacoes_ao_analista : ''}\n\nRevise o texto antes de imprimir.`);
-        } catch (e) { alert('Gemini: ' + e.message); }
+            alert(`🐺 Relatório redigido pelo Xerife — risco global ${r.risco_global}.${alertas ? `\n⚠️ ${alertas} parágrafo(s) destacado(s) em amarelo para conferência (número não encontrado nos dados).` : ''}${r.observacoes_ao_analista ? '\n\nObservações ao analista: ' + r.observacoes_ao_analista : ''}\n\nRevise o texto antes de imprimir.`);
+        } catch (e) { alert('Xerife: ' + e.message); }
         botao.disabled = false; botao.textContent = txt;
     }
 
@@ -1124,7 +1124,6 @@ Ele é baixado uma única vez e fica guardado no navegador. Modelos maiores escr
         if ($('ri-claude')) $('ri-claude').onclick = () => gerarComClaude($('ri-claude'));
         if ($('ri-claude-chave')) $('ri-claude-chave').onclick = configurarChaveClaude;
         if ($('ri-gemini')) $('ri-gemini').onclick = () => gerarComGemini($('ri-gemini'));
-        if ($('ri-gemini-chave')) $('ri-gemini-chave').onclick = configurarChaveGemini;
         if ($('ri-xerife-modelo')) ligarSeletorModelo();
         $('ri-consultar-todos').onclick = () => consultarTodos($('ri-consultar-todos'));
         $('ri-blocos-todos').onclick = () => { E.ocultos.clear(); const d = $('ri-previa').contentDocument; aplicarOcultos(d); montarPainelBlocos(d); };
