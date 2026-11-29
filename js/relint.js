@@ -452,7 +452,12 @@
         const procs = (r.processos || []).map(p => { const mov = p.ultimoMovimento || {}; const txt = val(mov.textoCompleto || mov.nome);
             return { tribunal: val(p.tribunal) || 'TJAL', numero: val(p.numeroProcesso), classe: val(p.classe), assunto: val(p.assunto), ultimo: txt, dataUltimo: mov.dataHora || '', ativo: !PROC_INATIVO.test(txt) }; });
         const m = r.mandados || {};
-        return { consultadoEm: new Date().toISOString(), ocorrencias: oc, processos: procs,
+        const pe = r.pessoa || {};
+        const veiculos = (r.veiculos || []).map(v => ({ placa: val(v.placa), modelo: val(v.modelo || v.marcaModelo), cor: val(v.cor), ano: val(v.ano), relacao: val(v.relacao), situacao: val(v.situacao) }));
+        const vinculos = (r.vinculosOcorrencia || []).map(v => ({ nome: val(v.nome), cpf: val(v.cpf), envolvimento: val(v.envolvimento || v.papel), ocorrencia: val(v.ocorrencia || v.numero) }));
+        return { consultadoEm: new Date().toISOString(),
+            pessoa: { nome: val(pe.nome), nascimento: val(pe.dataNascimento), rg: val(pe.rg), mae: val(pe.mae || pe.nomeMae), pai: val(pe.pai) },
+            ocorrencias: oc, processos: procs, veiculos: veiculos, vinculos: vinculos,
             bnmp: { possui: !!m.possuiMandado, detalhe: m.detalhe ? Object.fromEntries(Object.entries(m.detalhe).filter(([, v]) => val(v)).map(([k, v]) => [k, textoLimpo(v)])) : null } };
     }
     async function consultarIntegrada(a, botao) {
