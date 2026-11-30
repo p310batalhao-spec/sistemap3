@@ -333,8 +333,11 @@
                         <div class="pm-field"><label>Equipe</label><select class="pm-select" id="it-${i}-equipe">${optsEq(it.equipeId)}</select></div>
                         <div class="pm-field full"><label>Resumo / Local</label><textarea class="pm-textarea" id="it-${i}-resumo">${esc(it.resumo)}</textarea></div>
                     </div>
+                    ${painelCadLoteHtml(it, i)}
                 </div>`;
             }).join('');
+        box.querySelectorAll('[data-cadend]').forEach(b => b.onclick = () => buscarEnderecoLote(b.dataset.cadend));
+        box.querySelectorAll('[data-cadnome]').forEach(b => b.onclick = () => buscarNomeLote(b.dataset.cadnome));
         document.getElementById('pm-salvar').style.display = '';
         document.getElementById('pm-salvar').textContent = '💾 Salvar todas (' + ITENS.length + ')';
     }
@@ -396,13 +399,15 @@
     //    O endereço/nome podem vir incompletos na denúncia — por isso os
     //    campos ficam EDITÁVEIS pro analista ajustar antes de buscar.
     const reVia = /\b(RUA|R\.|AV|AVENIDA|TRAVESSA|TV|S[IÍ]TIO|POVOADO|FAZENDA|CONJ|CONJUNTO|LOTEAMENTO|LOT|ESTRADA|ROD|RODOVIA|PRA[CÇ]A|VILA|BECO|LADEIRA|ALAMEDA|QUADRA)\b/i;
+    function parseLocalTexto(texto, cidadeNome) {
+        const t = plainText(texto || '').replace(/^\s*LOCAL\s*:\s*/i, '').split(/HIST[OÓ]RICO\s*:/i)[0];
+        const segs = t.split(/[,\n;]+/).map(s => s.trim()).filter(Boolean)
+            .filter(s => normBusca(s) !== normBusca(cidadeNome) && !/^(SEM N[UÚ]MERO\.?|S\/N|ZONA (URBANA|RURAL)|NO BAIRRO|AP[OÓ]S .*|PR[OÓ]XIMO .*)$/i.test(s.trim()));
+        return { logradouro: segs.find(s => reVia.test(s)) || '', dica: segs.join(' · ') };
+    }
     function parseLocalDenuncia(d) {
         const cidade = d.cidade ? d.cidade.nome : '';
-        const texto = plainText(d.resumo_breve || '').replace(/^\s*LOCAL\s*:\s*/i, '').split(/HIST[OÓ]RICO\s*:/i)[0];
-        const segs = texto.split(/[,\n;]+/).map(s => s.trim()).filter(Boolean)
-            .filter(s => normBusca(s) !== normBusca(cidade) && !/^(SEM N[UÚ]MERO|S\/N|ZONA (URBANA|RURAL))$/i.test(s.trim()));
-        const logradouro = segs.find(s => reVia.test(s)) || '';
-        return { cidade, logradouro, dica: segs.join(' · ') };
+        return Object.assign({ cidade }, parseLocalTexto(d.resumo_breve, cidade));
     }
     function painelCadHtml(d) {
         const p = parseLocalDenuncia(d);
@@ -468,6 +473,65 @@
         const dest = document.getElementById('pm-cad-res-nome');
         const nome = (document.getElementById('pm-cad-nome').value || '').trim();
         const vulgo = (document.getElementById('pm-cad-vulgo').value || '').trim();
+        if (!nome && !vulgo) { dest.innerHTML = '<div class="pm-cad-erro">Informe nome ou vulgo.</div>'; return; }
+        dest.innerHTML = '<div class="pm-cad-load"><i class="fa-solid fa-spinner fa-spin"></i> Consultando o CAD…</div>';
+        try {
+            const qs = new URLSearchParams({ nome: nome, apelido: vulgo, mae: '', pai: '' }).toString();
+            const r = await fetch(BACKEND + '/pessoa/buscar-por-nome?' + qs);
+            if (r.status === 404) { dest.innerHTML = '<div class="pm-cad-erro">Recurso disponível após atualizar o executável do Sistema P3.</div>'; return; }
+            const j = await r.json();
+            dest.innerHTML = j.ok ? renderPessoasCad(j.pessoas) : `<div class="pm-cad-erro">${esc(j.erro || 'Falha na busca.')}</div>`;
+        } catch (e) { dest.innerHTML = `<div class="pm-cad-erro">Atualizador local indisponível (${esc(e.message)}).</div>`; }
+    }
+
+    // Painel do CAD em cada denúncia DETECTADA (tela de cadastro) — ids por índice.
+    function painelCadLoteHtml(it, i) {
+        const cidadeNome = (CIDADES.find(c => c.id === it.cidadeId) || {}).nome || '';
+        const p = parseLocalTexto(it.resumo, cidadeNome);
+        const nomeGuess = (it.reinc && it.reinc.alvos && it.reinc.alvos[0]) ? it.reinc.alvos[0].nome : '';
+        return `<div class="pm-cad">
+            <div class="pm-cad-tit"><i class="fa-solid fa-magnifying-glass-location"></i> Cruzar com o CAD
+                <small>indício — endereço/nome podem vir incompletos</small></div>
+            <div class="pm-cad-sec"><b>Ocorrências neste endereço</b>
+                <div class="pm-cad-campos">
+                    <input id="cadlogr-${i}" placeholder="Logradouro (contém)" value="${esc(p.logradouro)}">
+                    <input id="cadbairro-${i}" placeholder="Bairro (opcional)">
+                    <input id="cadcidade-${i}" placeholder="Cidade (opcional)">
+                    <button class="p2-btn pri" data-cadend="${i}"><i class="fa-solid fa-location-dot"></i> Buscar endereço</button>
+                </div>
+                ${p.dica ? `<div class="pm-cad-dica">Da denúncia: ${esc(p.dica)}${cidadeNome ? ' · cidade: ' + esc(cidadeNome) : ''}</div>` : ''}
+                <div id="cadrese-${i}" class="pm-cad-res"></div>
+            </div>
+            <div class="pm-cad-sec"><b>Indivíduo por nome / vulgo</b>
+                <div class="pm-cad-campos">
+                    <input id="cadnome-${i}" placeholder="Nome do indivíduo" value="${esc(nomeGuess)}">
+                    <input id="cadvulgo-${i}" placeholder="Vulgo (alcunha)">
+                    <button class="p2-btn" data-cadnome="${i}"><i class="fa-solid fa-user"></i> Buscar pessoa</button>
+                </div>
+                <div id="cadresn-${i}" class="pm-cad-res"></div>
+            </div>
+        </div>`;
+    }
+    async function buscarEnderecoLote(i) {
+        const dest = document.getElementById('cadrese-' + i);
+        const campos = {
+            logradouro: (document.getElementById('cadlogr-' + i).value || '').trim(),
+            bairro: (document.getElementById('cadbairro-' + i).value || '').trim(),
+            cidade: (document.getElementById('cadcidade-' + i).value || '').trim(),
+        };
+        if (!campos.logradouro) { dest.innerHTML = '<div class="pm-cad-erro">Informe o logradouro.</div>'; return; }
+        dest.innerHTML = '<div class="pm-cad-load"><i class="fa-solid fa-spinner fa-spin"></i> Consultando o CAD…</div>';
+        try {
+            const r = await fetch(BACKEND + '/cad/ocorrencias-por-endereco', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(campos) });
+            if (r.status === 404) { dest.innerHTML = '<div class="pm-cad-erro">Recurso disponível após atualizar o executável do Sistema P3.</div>'; return; }
+            const j = await r.json();
+            dest.innerHTML = j.ok ? renderOcorrenciasCad(j.ocorrencias) : `<div class="pm-cad-erro">${esc(j.erro || 'Falha na busca.')}</div>`;
+        } catch (e) { dest.innerHTML = `<div class="pm-cad-erro">Atualizador local indisponível (${esc(e.message)}).</div>`; }
+    }
+    async function buscarNomeLote(i) {
+        const dest = document.getElementById('cadresn-' + i);
+        const nome = (document.getElementById('cadnome-' + i).value || '').trim();
+        const vulgo = (document.getElementById('cadvulgo-' + i).value || '').trim();
         if (!nome && !vulgo) { dest.innerHTML = '<div class="pm-cad-erro">Informe nome ou vulgo.</div>'; return; }
         dest.innerHTML = '<div class="pm-cad-load"><i class="fa-solid fa-spinner fa-spin"></i> Consultando o CAD…</div>';
         try {
