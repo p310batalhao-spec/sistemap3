@@ -158,3 +158,14 @@
 .pm-cad-item-top span { color: var(--p2-txt-dim2); font-size: .74rem; }
 .pm-cad-item-tip { font-size: .78rem; color: var(--p2-accent-line); margin-top: 2px; }
 .pm-cad-item-meta { font-size: .73rem; color: var(--p2-txt-dim2); margin-top: 2px; line-height: 1.45; }
+/* barra de progresso do cruzamento automático */
+.pm-cad-prog { margin: 10px 0 2px; }
+.pm-cad-prog-t { font-size: .78rem; color: var(--p2-accent-line); margin-bottom: 5px; }
+.pm-cad-prog-trilha { height: 7px; background: var(--p2-line); border-radius: 999px; overflow: hidden; }
+.pm-cad-prog-trilha i { display: block; height: 100%; width: 0; background: var(--p2-accent); border-radius: 999px; transition: width .3s ease; }
+/* badge do papel (envolvimento) */
+.pm-cad-papel { font-size: .62rem; font-weight: 800; letter-spacing: .03em; padding: 1px 7px; border-radius: 999px; vertical-align: middle; }
+.pm-cad-papel.autor { background: rgba(224,82,82,.18); color: #ff9a9a; }
+.pm-cad-papel.vitima { background: rgba(90,141,255,.18); color: #bcd2ff; }
+.pm-cad-papel.test { background: rgba(255,180,77,.16); color: #ffd59a; }
+.pm-cad-papel.outro { background: var(--p2-surface); color: var(--p2-txt-dim2); border: 1px solid var(--p2-line); }

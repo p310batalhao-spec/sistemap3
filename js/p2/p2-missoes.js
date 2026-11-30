@@ -310,7 +310,10 @@
         const optsEq = id => '<option value="">— atribuir depois —</option>' + EQUIPES.map(e => `<option value="${esc(e.id)}"${e.id === id ? ' selected' : ''}>${esc(e.nome)}</option>`).join('');
         box.innerHTML = `
             <div class="pm-lote-top"><b>${ITENS.length} denúncia(s) detectada(s)</b>
-                <span class="pm-ai-chip ${aiOn ? 'on' : 'off'}">${aiOn ? '<i class="fa-solid fa-robot"></i> Xerife-IA disponível' : '<i class="fa-solid fa-robot"></i> Xerife-IA só no app (exe)'}</span></div>`
+                <span class="pm-ai-chip ${aiOn ? 'on' : 'off'}">${aiOn ? '<i class="fa-solid fa-robot"></i> Xerife-IA disponível' : '<i class="fa-solid fa-robot"></i> Xerife-IA só no app (exe)'}</span></div>
+            <div class="pm-cad-prog" id="pm-cad-prog" style="display:none">
+                <div class="pm-cad-prog-t" id="pm-cad-prog-t">Cruzando com o CAD…</div>
+                <div class="pm-cad-prog-trilha"><i id="pm-cad-prog-i"></i></div></div>`
             + ITENS.map((it, i) => {
                 const badges = [`<span class="pm-tag cat">${esc(it.categoria)}</span>`];
                 if (it.prioridade.alta) badges.unshift(`<span class="pm-tag prio"><i class="fa-solid fa-triangle-exclamation"></i> Prioridade · ${esc(it.prioridade.termos.join(', '))}</span>`);
@@ -339,6 +342,7 @@
         box.querySelectorAll('[data-cadend]').forEach(b => b.onclick = () => buscarEnderecoLote(b.dataset.cadend));
         box.querySelectorAll('[data-cadnome]').forEach(b => b.onclick = () => buscarNomeLote(b.dataset.cadnome));
         document.getElementById('pm-salvar').style.display = '';
+        cruzarTodasAutomatico();  // dispara as buscas no CAD de todas as denúncias
         document.getElementById('pm-salvar').textContent = '💾 Salvar todas (' + ITENS.length + ')';
     }
 
@@ -536,6 +540,18 @@
             dest.innerHTML = j.ok ? renderOcorrenciasCad(j.ocorrencias) : `<div class="pm-cad-erro">${esc(j.erro || 'Falha na busca.')}</div>`;
         } catch (e) { dest.innerHTML = `<div class="pm-cad-erro">Atualizador local indisponível (${esc(e.message)}).</div>`; }
     }
+    const _papelCls = p => { const t = normBusca(p || ''); if (/\bAUTOR\b|SUSPEITO|CONDUTOR/.test(t)) return 'autor'; if (/VITIMA/.test(t)) return 'vitima'; if (/TESTEMUNHA/.test(t)) return 'test'; return 'outro'; };
+    function renderEnvolvimentos(lista) {
+        if (!lista || !lista.length) return '<div class="pm-cad-vazio">Nenhuma ocorrência encontrada para esse nome/vulgo no CAD.</div>';
+        const p0 = lista[0];
+        const cab = `<div class="pm-cad-cont">${lista.length} ocorrência(s)${p0.cpf ? ' · CPF ' + esc(p0.cpf) : ''}${p0.vulgo ? ' · vulgo ' + esc(p0.vulgo) : ''}</div>`;
+        return cab + '<div class="pm-cad-lista">' + lista.map(d => `
+            <div class="pm-cad-item">
+                <div class="pm-cad-item-top"><b>Nº ${esc(d.numero || '—')} <span class="pm-cad-papel ${_papelCls(d.papel)}">${esc(d.papel || '—')}</span></b><span>${esc(d.data || '')}</span></div>
+                <div class="pm-cad-item-tip">${esc(d.tipificacao || '')}</div>
+                <div class="pm-cad-item-meta">${esc([d.nome, d.cidade, d.bairro].filter(Boolean).join(' · '))}</div>
+            </div>`).join('') + '</div>';
+    }
     async function buscarNomeLote(i) {
         const dest = document.getElementById('cadresn-' + i);
         const nome = (document.getElementById('cadnome-' + i).value || '').trim();
@@ -543,12 +559,37 @@
         if (!nome && !vulgo) { dest.innerHTML = '<div class="pm-cad-erro">Informe nome ou vulgo.</div>'; return; }
         dest.innerHTML = '<div class="pm-cad-load"><i class="fa-solid fa-spinner fa-spin"></i> Consultando o CAD…</div>';
         try {
-            const qs = new URLSearchParams({ nome: nome, apelido: vulgo, mae: '', pai: '' }).toString();
-            const r = await fetch(BACKEND + '/pessoa/buscar-por-nome?' + qs);
+            const r = await fetch(BACKEND + '/cad/envolvidos-por-nome', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nome: nome, vulgo: vulgo }) });
             if (r.status === 404) { dest.innerHTML = '<div class="pm-cad-erro">Recurso disponível após atualizar o executável do Sistema P3.</div>'; return; }
             const j = await r.json();
-            dest.innerHTML = j.ok ? renderPessoasCad(j.pessoas) : `<div class="pm-cad-erro">${esc(j.erro || 'Falha na busca.')}</div>`;
+            dest.innerHTML = j.ok ? renderEnvolvimentos(j.envolvimentos) : `<div class="pm-cad-erro">${esc(j.erro || 'Falha na busca.')}</div>`;
         } catch (e) { dest.innerHTML = `<div class="pm-cad-erro">Atualizador local indisponível (${esc(e.message)}).</div>`; }
+    }
+    // Cruzamento AUTOMÁTICO ao detectar as denúncias — roda endereço + nome de
+    // cada uma, em série (o CAD é serializado), com barra de progresso.
+    async function cruzarTodasAutomatico() {
+        const prog = document.getElementById('pm-cad-prog');
+        const barra = document.getElementById('pm-cad-prog-i');
+        const txt = document.getElementById('pm-cad-prog-t');
+        if (!prog) return;
+        const tarefas = [];
+        ITENS.forEach((it, i) => {
+            const logr = (document.getElementById('cadlogr-' + i) || {}).value || '';
+            if (logr.trim()) tarefas.push({ tipo: 'end', i: i });
+            const nome = (document.getElementById('cadnome-' + i) || {}).value || '';
+            if (nome.trim()) tarefas.push({ tipo: 'nome', i: i });
+        });
+        if (!tarefas.length) { prog.style.display = 'none'; return; }
+        prog.style.display = 'block';
+        let feito = 0;
+        for (const t of tarefas) {
+            txt.textContent = `Cruzando com o CAD… (${feito + 1}/${tarefas.length})`;
+            try { if (t.tipo === 'end') await buscarEnderecoLote(t.i); else await buscarNomeLote(t.i); } catch (e) { /* segue */ }
+            feito++;
+            if (barra) barra.style.width = Math.round(feito / tarefas.length * 100) + '%';
+        }
+        txt.textContent = `✓ Cruzamento concluído (${tarefas.length} consulta(s) ao CAD).`;
+        setTimeout(() => { try { prog.style.display = 'none'; } catch (e) {} }, 3000);
     }
 
     function abrirDetalhe(id) {
