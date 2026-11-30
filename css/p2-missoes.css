@@ -130,3 +130,31 @@
 
 @media (max-width: 680px) { .pm-form-grid, .pm-item-grid { grid-template-columns: 1fr; } .pm-det-linha b { min-width: 100px; } }
 @media (max-width: 980px) { .pm-item-grid { grid-template-columns: 1fr 1fr; } }
+
+/* ── Cruzar com o CAD (indício) no detalhe da denúncia (30/11/2026) ──
+   Busca ocorrências no endereço + pessoa por nome/vulgo, reaproveitando a
+   sessão do CAD. Usa os tokens --p2-* (mesma identidade do módulo). */
+.pm-cad { margin-top: 14px; border-top: 1px solid var(--p2-line); padding-top: 14px; display: flex; flex-direction: column; gap: 14px; }
+.pm-cad-tit { font-size: .9rem; font-weight: 700; color: var(--p2-txt-strong); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pm-cad-tit small { font-weight: 500; color: var(--p2-txt-dim2); font-size: .72rem; }
+.pm-cad-sec { display: flex; flex-direction: column; gap: 8px; }
+.pm-cad-sec > b { font-size: .8rem; color: var(--p2-txt); }
+.pm-cad-campos { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pm-cad-campos input {
+    flex: 1; min-width: 120px; padding: 8px 11px; border-radius: 8px; border: 1px solid var(--p2-line2);
+    background: var(--p2-surface); color: var(--p2-txt); font: inherit; font-size: .82rem;
+}
+.pm-cad-campos input:focus { outline: 2px solid var(--p2-accent-line); border-color: var(--p2-accent); }
+.pm-cad-dica { font-size: .72rem; color: var(--p2-txt-dim2); }
+.pm-cad-load, .pm-cad-vazio, .pm-cad-erro, .pm-cad-cont { font-size: .78rem; padding: 6px 2px; }
+.pm-cad-load { color: var(--p2-txt-dim); }
+.pm-cad-vazio { color: var(--p2-txt-dim2); }
+.pm-cad-erro { color: var(--p2-danger, #ff8a8a); }
+.pm-cad-cont { color: var(--p2-txt-dim); font-weight: 600; }
+.pm-cad-lista { display: flex; flex-direction: column; gap: 6px; }
+.pm-cad-item { background: var(--p2-surface2); border: 1px solid var(--p2-line); border-radius: 9px; padding: 8px 11px; }
+.pm-cad-item-top { display: flex; justify-content: space-between; gap: 8px; font-size: .82rem; }
+.pm-cad-item-top b { color: var(--p2-txt-strong); }
+.pm-cad-item-top span { color: var(--p2-txt-dim2); font-size: .74rem; }
+.pm-cad-item-tip { font-size: .78rem; color: var(--p2-accent-line); margin-top: 2px; }
+.pm-cad-item-meta { font-size: .73rem; color: var(--p2-txt-dim2); margin-top: 2px; line-height: 1.45; }

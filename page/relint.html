@@ -139,6 +139,94 @@
             .ri-alvo > :nth-child(4), .ri-alvo > :nth-child(5) { grid-column: 1 / -1; }
             .ri-ficha-topo { flex-direction: column; }
         }
+
+        /* ===================================================================
+           TEMA CLARO — override aditivo (so vale quando NAO esta no escuro).
+           O CSS escuro acima continua sendo o padrao; aqui apenas trocamos
+           superficies/textos/bordas pelas cores claras dos tokens --p3-*.
+           O seletor :root:not([data-p3-theme="dark"]) tem especificidade
+           maior que as regras base, entao vence independente da ordem.
+           =================================================================== */
+        :root:not([data-p3-theme="dark"]) .ri-shell {
+            color: var(--p3-text);
+            background: radial-gradient(1100px 480px at 12% -8%, rgba(36,80,189,.06), transparent 60%),
+                        radial-gradient(900px 460px at 100% 0%, rgba(230,140,40,.05), transparent 55%),
+                        var(--p3-bg);
+        }
+        :root:not([data-p3-theme="dark"]) .ri-hero { border-bottom-color: var(--p3-border); }
+        :root:not([data-p3-theme="dark"]) .ri-hero h1,
+        :root:not([data-p3-theme="dark"]) .ri-painel > h2,
+        :root:not([data-p3-theme="dark"]) .ri-ficha-topo h3,
+        :root:not([data-p3-theme="dark"]) .ri-cartao b,
+        :root:not([data-p3-theme="dark"]) .ri-alvo b,
+        :root:not([data-p3-theme="dark"]) .ri-item h4,
+        :root:not([data-p3-theme="dark"]) .ri-aba.ativa { color: var(--p3-text); }
+        :root:not([data-p3-theme="dark"]) .ri-hero p,
+        :root:not([data-p3-theme="dark"]) .ri-status,
+        :root:not([data-p3-theme="dark"]) .ri-sub,
+        :root:not([data-p3-theme="dark"]) .ri-vazio,
+        :root:not([data-p3-theme="dark"]) .ri-carregando,
+        :root:not([data-p3-theme="dark"]) .ri-cartao div,
+        :root:not([data-p3-theme="dark"]) .ri-alvo small,
+        :root:not([data-p3-theme="dark"]) .ri-aba,
+        :root:not([data-p3-theme="dark"]) .ri-kv b,
+        :root:not([data-p3-theme="dark"]) .ri-item .ri-meta { color: var(--p3-text-muted); }
+        :root:not([data-p3-theme="dark"]) .ri-painel {
+            background: var(--p3-surface); border-color: var(--p3-border); box-shadow: var(--p3-shadow-sm);
+        }
+        :root:not([data-p3-theme="dark"]) .ri-painel > h2 span {
+            background: var(--p3-blue-100); border-color: var(--p3-blue-300); color: var(--p3-blue-500);
+        }
+        :root:not([data-p3-theme="dark"]) .ri-in,
+        :root:not([data-p3-theme="dark"]) .ri-painel select,
+        :root:not([data-p3-theme="dark"]) .ri-painel textarea {
+            background: var(--p3-surface); color: var(--p3-text); border-color: var(--p3-border);
+        }
+        :root:not([data-p3-theme="dark"]) .ri-in:focus,
+        :root:not([data-p3-theme="dark"]) .ri-painel textarea:focus { border-color: var(--p3-blue-500); }
+        :root:not([data-p3-theme="dark"]) .ri-btn {
+            background: var(--p3-surface); color: var(--p3-text); border-color: var(--p3-border);
+        }
+        :root:not([data-p3-theme="dark"]) .ri-btn:hover { border-color: var(--p3-blue-500); }
+        :root:not([data-p3-theme="dark"]) .ri-btn-pri { background: var(--p3-gradient); border-color: var(--p3-blue-500); color: #fff; }
+        /* .ri-btn-ouro (dourado) mantem-se — ja tem texto escuro, le bem no claro */
+        :root:not([data-p3-theme="dark"]) .ri-cartao,
+        :root:not([data-p3-theme="dark"]) .ri-alvo,
+        :root:not([data-p3-theme="dark"]) .ri-item,
+        :root:not([data-p3-theme="dark"]) .ri-foto { background: #f4f6f9; border-color: var(--p3-border); }
+        :root:not([data-p3-theme="dark"]) .ri-alvo.ativo { background: var(--p3-blue-100); border-color: var(--p3-blue-500); }
+        :root:not([data-p3-theme="dark"]) .ri-kv div { border-bottom-color: var(--p3-border); color: var(--p3-text); }
+        :root:not([data-p3-theme="dark"]) .ri-item { color: var(--p3-text); }
+        :root:not([data-p3-theme="dark"]) .ri-abas { border-bottom-color: var(--p3-border); }
+        :root:not([data-p3-theme="dark"]) .ri-selo {
+            color: var(--p3-warning); background: rgba(181,134,10,.10); border-color: rgba(181,134,10,.35);
+        }
+        :root:not([data-p3-theme="dark"]) .ri-ficha-topo .ri-vulgo,
+        :root:not([data-p3-theme="dark"]) .ri-grupo-nome,
+        :root:not([data-p3-theme="dark"]) .ri-chip { color: var(--p3-warning); }
+        :root:not([data-p3-theme="dark"]) .ri-chip { background: rgba(181,134,10,.08); border-color: rgba(181,134,10,.35); }
+        :root:not([data-p3-theme="dark"]) .ri-tag { background: var(--p3-blue-100); border-color: var(--p3-blue-300); color: var(--p3-blue-500); }
+        :root:not([data-p3-theme="dark"]) .ri-tab th { color: var(--p3-text-muted); background: #eef1f5; border-bottom-color: var(--p3-border); }
+        :root:not([data-p3-theme="dark"]) .ri-tab td { color: var(--p3-text); border-bottom-color: var(--p3-border); }
+        :root:not([data-p3-theme="dark"]) .ri-scroll { border-color: var(--p3-border); }
+        :root:not([data-p3-theme="dark"]) tr.ri-oc:hover td,
+        :root:not([data-p3-theme="dark"]) tr.ri-oc-det.aberto td { background: var(--p3-blue-100); }
+        :root:not([data-p3-theme="dark"]) .ri-acoes {
+            background: rgba(255,255,255,.92); border-color: var(--p3-border); box-shadow: var(--p3-shadow-md);
+        }
+        :root:not([data-p3-theme="dark"]) .ri-modal-caixa { background: var(--p3-surface); color: var(--p3-text); border-color: var(--p3-border); }
+        :root:not([data-p3-theme="dark"]) .ri-blocos-painel { background: #f4f6f9; border-color: var(--p3-border); }
+        :root:not([data-p3-theme="dark"]) #ri-blocos label { color: var(--p3-text); }
+        :root:not([data-p3-theme="dark"]) .ri-prog { background: var(--p3-surface); }
+        :root:not([data-p3-theme="dark"]) .ri-prog-topo { color: var(--p3-warning); }
+        :root:not([data-p3-theme="dark"]) .ri-prog-topo b { color: var(--p3-text); }
+        :root:not([data-p3-theme="dark"]) .ri-prog-trilha { background: rgba(20,20,15,.08); }
+        :root:not([data-p3-theme="dark"]) .ri-prog-etapas { color: var(--p3-text-muted); }
+        :root:not([data-p3-theme="dark"]) .ri-prog-etapas li.atual { color: var(--p3-text); }
+        :root:not([data-p3-theme="dark"]) .ri-item label,
+        :root:not([data-p3-theme="dark"]) .ri-pronto { color: var(--p3-success); }
+        :root:not([data-p3-theme="dark"]) .ri-pronto { background: rgba(47,143,91,.10); border-color: rgba(47,143,91,.4); }
+        :root:not([data-p3-theme="dark"]) details.ri-cfg summary { color: var(--p3-blue-500); }
     </style>
 </head>
 

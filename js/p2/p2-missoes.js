@@ -208,14 +208,16 @@
         await carregarDenuncias();
     }
     async function aiStatus() {
-        // Mostra se a IA do Xerife (backend do exe) está disponível.
-        let on = false;
+        // Mostra se a IA do Xerife está disponível. O backend do exe usa o
+        // Ollama se estiver rodando ou, senão, o Gemini embutido (fallback) —
+        // então aqui olhamos a disponibilidade REAL do corpo, não só o HTTP ok.
+        let on = false, fonte = '';
         try {
-            const c = new AbortController(); const to = setTimeout(() => c.abort(), 1500);
+            const c = new AbortController(); const to = setTimeout(() => c.abort(), 2500);
             const r = await fetch(BACKEND + '/xerife/ia/status', { signal: c.signal }); clearTimeout(to);
-            on = r.ok;
+            if (r.ok) { const j = await r.json().catch(() => ({})); on = !!(j.rodando || j.disponivel); fonte = j.fonte || ''; }
         } catch (e) { on = false; }
-        window.__p2aiOn = on;
+        window.__p2aiOn = on; window.__p2aiFonte = fonte;
     }
     async function carregarDenuncias() {
         const box = document.getElementById('pm-lista');
@@ -389,6 +391,94 @@
 
     // ── Detalhe / PDF / impressão / status ───────────────────────────
     const denPorId = id => DENUNCIAS.find(d => String(d.id) === String(id));
+    // ── Cruzamento com o CAD (indício): ocorrências no endereço + pessoa por
+    //    nome/vulgo. Reaproveita a MESMA sessão do CAD da Consulta Integrada.
+    //    O endereço/nome podem vir incompletos na denúncia — por isso os
+    //    campos ficam EDITÁVEIS pro analista ajustar antes de buscar.
+    const reVia = /\b(RUA|R\.|AV|AVENIDA|TRAVESSA|TV|S[IÍ]TIO|POVOADO|FAZENDA|CONJ|CONJUNTO|LOTEAMENTO|LOT|ESTRADA|ROD|RODOVIA|PRA[CÇ]A|VILA|BECO|LADEIRA|ALAMEDA|QUADRA)\b/i;
+    function parseLocalDenuncia(d) {
+        const cidade = d.cidade ? d.cidade.nome : '';
+        const texto = plainText(d.resumo_breve || '').replace(/^\s*LOCAL\s*:\s*/i, '').split(/HIST[OÓ]RICO\s*:/i)[0];
+        const segs = texto.split(/[,\n;]+/).map(s => s.trim()).filter(Boolean)
+            .filter(s => normBusca(s) !== normBusca(cidade) && !/^(SEM N[UÚ]MERO|S\/N|ZONA (URBANA|RURAL))$/i.test(s.trim()));
+        const logradouro = segs.find(s => reVia.test(s)) || '';
+        return { cidade, logradouro, dica: segs.join(' · ') };
+    }
+    function painelCadHtml(d) {
+        const p = parseLocalDenuncia(d);
+        return `<div class="pm-cad">
+            <div class="pm-cad-tit"><i class="fa-solid fa-magnifying-glass-location"></i> Cruzar com o CAD
+                <small>indício — endereço/nome podem vir incompletos na denúncia</small></div>
+            <div class="pm-cad-sec"><b>Ocorrências neste endereço</b>
+                <div class="pm-cad-campos">
+                    <input id="pm-cad-cidade" placeholder="Cidade" value="${esc(p.cidade)}">
+                    <input id="pm-cad-bairro" placeholder="Bairro (opcional)">
+                    <input id="pm-cad-logr" placeholder="Logradouro (contém)" value="${esc(p.logradouro)}">
+                    <button class="p2-btn pri" id="pm-cad-btn-end"><i class="fa-solid fa-location-dot"></i> Buscar endereço</button>
+                </div>
+                ${p.dica ? `<div class="pm-cad-dica">Da denúncia: ${esc(p.dica)}</div>` : ''}
+                <div id="pm-cad-res-end" class="pm-cad-res"></div>
+            </div>
+            <div class="pm-cad-sec"><b>Indivíduo por nome / vulgo</b>
+                <div class="pm-cad-campos">
+                    <input id="pm-cad-nome" placeholder="Nome do indivíduo">
+                    <input id="pm-cad-vulgo" placeholder="Vulgo (alcunha)">
+                    <button class="p2-btn" id="pm-cad-btn-nome"><i class="fa-solid fa-user"></i> Buscar pessoa</button>
+                </div>
+                <div id="pm-cad-res-nome" class="pm-cad-res"></div>
+            </div>
+        </div>`;
+    }
+    function renderOcorrenciasCad(lista) {
+        if (!lista || !lista.length) return '<div class="pm-cad-vazio">Nenhuma ocorrência encontrada nesse endereço (ou o endereço não casou — tente ajustar/encurtar o logradouro).</div>';
+        return `<div class="pm-cad-cont">${lista.length} ocorrência(s)</div><div class="pm-cad-lista">` + lista.map(o => `
+            <div class="pm-cad-item">
+                <div class="pm-cad-item-top"><b>Nº ${esc(o.numero || '—')}</b><span>${esc(o.dataHora || '')}</span></div>
+                <div class="pm-cad-item-tip">${esc(o.tipificacao || o.evento || '—')}</div>
+                <div class="pm-cad-item-meta">${esc([o.endereco, o.situacao, o.unidade].filter(Boolean).join(' · '))}</div>
+            </div>`).join('') + '</div>';
+    }
+    function renderPessoasCad(lista) {
+        if (!lista || !lista.length) return '<div class="pm-cad-vazio">Nenhuma pessoa encontrada no CAD com esse nome/vulgo.</div>';
+        return `<div class="pm-cad-cont">${lista.length} resultado(s)</div><div class="pm-cad-lista">` + lista.map(p => `
+            <div class="pm-cad-item">
+                <div class="pm-cad-item-top"><b>${esc(p.nome || '—')}</b><span>${esc(p.cpf || '')}</span></div>
+                <div class="pm-cad-item-meta">${esc([p.dataNascimento ? 'Nasc.: ' + p.dataNascimento : '', p.alcunha ? 'Vulgo: ' + p.alcunha : '', p.mae ? 'Mãe: ' + p.mae : ''].filter(Boolean).join(' · '))}</div>
+            </div>`).join('') + '</div>';
+    }
+    async function buscarOcorrenciasEnderecoCad() {
+        const dest = document.getElementById('pm-cad-res-end');
+        const campos = {
+            cidade: (document.getElementById('pm-cad-cidade').value || '').trim(),
+            bairro: (document.getElementById('pm-cad-bairro').value || '').trim(),
+            logradouro: (document.getElementById('pm-cad-logr').value || '').trim(),
+        };
+        if (!campos.logradouro) { dest.innerHTML = '<div class="pm-cad-erro">Informe o logradouro.</div>'; return; }
+        dest.innerHTML = '<div class="pm-cad-load"><i class="fa-solid fa-spinner fa-spin"></i> Consultando o CAD…</div>';
+        try {
+            const r = await fetch(BACKEND + '/cad/ocorrencias-por-endereco', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(campos),
+            });
+            if (r.status === 404) { dest.innerHTML = '<div class="pm-cad-erro">Recurso disponível após atualizar o executável do Sistema P3.</div>'; return; }
+            const j = await r.json();
+            dest.innerHTML = j.ok ? renderOcorrenciasCad(j.ocorrencias) : `<div class="pm-cad-erro">${esc(j.erro || 'Falha na busca.')}</div>`;
+        } catch (e) { dest.innerHTML = `<div class="pm-cad-erro">Atualizador local indisponível (${esc(e.message)}).</div>`; }
+    }
+    async function buscarPessoaNomeCad() {
+        const dest = document.getElementById('pm-cad-res-nome');
+        const nome = (document.getElementById('pm-cad-nome').value || '').trim();
+        const vulgo = (document.getElementById('pm-cad-vulgo').value || '').trim();
+        if (!nome && !vulgo) { dest.innerHTML = '<div class="pm-cad-erro">Informe nome ou vulgo.</div>'; return; }
+        dest.innerHTML = '<div class="pm-cad-load"><i class="fa-solid fa-spinner fa-spin"></i> Consultando o CAD…</div>';
+        try {
+            const qs = new URLSearchParams({ nome: nome, apelido: vulgo, mae: '', pai: '' }).toString();
+            const r = await fetch(BACKEND + '/pessoa/buscar-por-nome?' + qs);
+            if (r.status === 404) { dest.innerHTML = '<div class="pm-cad-erro">Recurso disponível após atualizar o executável do Sistema P3.</div>'; return; }
+            const j = await r.json();
+            dest.innerHTML = j.ok ? renderPessoasCad(j.pessoas) : `<div class="pm-cad-erro">${esc(j.erro || 'Falha na busca.')}</div>`;
+        } catch (e) { dest.innerHTML = `<div class="pm-cad-erro">Atualizador local indisponível (${esc(e.message)}).</div>`; }
+    }
+
     function abrirDetalhe(id) {
         const d = denPorId(id); if (!d) return;
         const st = statusInfo(d.status_operacional);
@@ -400,7 +490,10 @@
             lin('Data / hora', esc([dataIsoBr(d.data_denuncia), (d.hora_denuncia || '').slice(0, 5)].filter(Boolean).join(' '))) +
             lin('Equipe', esc(d.equipe ? d.equipe.nome : 'Sem equipe')) +
             lin('Resumo / Local', sanitizeRich(d.resumo_breve), true) +
-            lin('Histórico', sanitizeRich(d.narrativa), true);
+            lin('Histórico', sanitizeRich(d.narrativa), true) +
+            painelCadHtml(d);
+        document.getElementById('pm-cad-btn-end').onclick = buscarOcorrenciasEnderecoCad;
+        document.getElementById('pm-cad-btn-nome').onclick = buscarPessoaNomeCad;
         document.getElementById('pm-det-acoes').innerHTML =
             (d.arquivo_path ? '<button class="p2-btn" id="pm-abrir-pdf">📄 Abrir PDF</button>' : '') +
             '<button class="p2-btn" id="pm-imprimir">🖨️ Imprimir disque</button>' +

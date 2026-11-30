@@ -167,6 +167,21 @@
                 return resp.json();
             }
 
+            // Ocorrências do CAD por ENDEREÇO (Missões/denúncia) — reaproveita a
+            // MESMA sessão do CAD. INDÍCIO: endereço às vezes vem incompleto.
+            // campos: {cidade, bairro, logradouro, cep, complemento, numero,
+            // pontoRef, dataIni, dataFim}. Devolve {ok, ocorrencias:[...], total}.
+            async function ocorrenciasPorEndereco(campos) {
+                try {
+                    const resp = await fetch(`${URL_BASE}/cad/ocorrencias-por-endereco`, {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(campos || {}),
+                    });
+                    if (resp.status === 404) return { ok: false, erro: 'Recurso disponível após atualizar o executável do Sistema P3.' };
+                    return resp.json();
+                } catch (e) { return { ok: false, erro: String(e && e.message || e) }; }
+            }
+
             // Resumo de 1 pessoa (fotos + ocorrências) — expansão dos resultados
             // da busca por nome/vulgo. Devolve {ok, resumo?, erro?}.
             async function resumoPessoa(cpf) {
@@ -566,6 +581,7 @@
                 consultarPessoaStream: consultarPessoaStream,
                 ocorrenciaDetalhe: ocorrenciaDetalhe,
                 buscarPessoaPorNome: buscarPessoaPorNome,
+                ocorrenciasPorEndereco: ocorrenciasPorEndereco,
                 resumoPessoa: resumoPessoa,
                 processosTjal: processosTjal,
                 limparCacheFotos: limparCacheFotos,

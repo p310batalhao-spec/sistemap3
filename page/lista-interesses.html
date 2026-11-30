@@ -77,6 +77,46 @@
         .li-iframe-head { background: #003366; color: #fff; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; }
         .li-iframe-head button { background: none; border: none; color: rgba(255,255,255,.75); font-size: 1.3rem; cursor: pointer; line-height: 1; }
         .li-iframe-box iframe { flex: 1; border: 0; width: 100%; }
+
+        /* ===== TEMA CLARO — override aditivo (so vale fora do escuro) ===== */
+        :root:not([data-p3-theme="dark"]) .li-shell {
+            color: var(--p3-text);
+            background: radial-gradient(1100px 480px at 12% -8%, rgba(36,80,189,.06), transparent 60%),
+                        radial-gradient(900px 460px at 100% 0%, rgba(230,140,40,.05), transparent 55%), var(--p3-bg);
+        }
+        :root:not([data-p3-theme="dark"]) .li-hero { border-bottom-color: var(--p3-border); }
+        :root:not([data-p3-theme="dark"]) .li-hero h1,
+        :root:not([data-p3-theme="dark"]) .li-nome,
+        :root:not([data-p3-theme="dark"]) .li-contadores b { color: var(--p3-text); }
+        :root:not([data-p3-theme="dark"]) .li-voltar:hover,
+        :root:not([data-p3-theme="dark"]) .li-btn-remover:hover { color: var(--p3-danger); }
+        :root:not([data-p3-theme="dark"]) .li-hero p,
+        :root:not([data-p3-theme="dark"]) .li-voltar,
+        :root:not([data-p3-theme="dark"]) .li-aviso,
+        :root:not([data-p3-theme="dark"]) #li-lista-vazia,
+        :root:not([data-p3-theme="dark"]) .li-meta,
+        :root:not([data-p3-theme="dark"]) .li-vazio,
+        :root:not([data-p3-theme="dark"]) .li-contadores,
+        :root:not([data-p3-theme="dark"]) .li-btn-remover { color: var(--p3-text-muted); }
+        :root:not([data-p3-theme="dark"]) .li-aviso {
+            background: var(--p3-surface); border-color: var(--p3-border); border-left-color: var(--p3-blue-500);
+        }
+        :root:not([data-p3-theme="dark"]) #li-lista-vazia { border-color: var(--p3-border); }
+        :root:not([data-p3-theme="dark"]) .li-card {
+            background: var(--p3-surface); border-color: var(--p3-border); box-shadow: var(--p3-shadow-sm);
+        }
+        :root:not([data-p3-theme="dark"]) .li-foto,
+        :root:not([data-p3-theme="dark"]) .li-foto-vazia { background: #eef1f5; border-color: var(--p3-border); }
+        :root:not([data-p3-theme="dark"]) .li-origem-selo {
+            background: var(--p3-blue-100); color: var(--p3-blue-500); border-color: var(--p3-blue-300);
+        }
+        :root:not([data-p3-theme="dark"]) .li-origem-selo.cerbero {
+            background: rgba(181,134,10,.10); color: var(--p3-warning); border-color: rgba(181,134,10,.32);
+        }
+        :root:not([data-p3-theme="dark"]) .li-btn-remover { border-color: var(--p3-border); }
+        :root:not([data-p3-theme="dark"]) .li-consulta { border-top-color: var(--p3-border); }
+        :root:not([data-p3-theme="dark"]) .li-galeria img { border-color: var(--p3-border); }
+        :root:not([data-p3-theme="dark"]) .li-alerta { color: var(--p3-danger); }
     </style>
 </head>
 
