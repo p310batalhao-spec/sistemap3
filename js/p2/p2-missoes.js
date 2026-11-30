@@ -399,6 +399,14 @@
     //    O endereço/nome podem vir incompletos na denúncia — por isso os
     //    campos ficam EDITÁVEIS pro analista ajustar antes de buscar.
     const reVia = /\b(RUA|R\.|AV|AVENIDA|TRAVESSA|TV|S[IÍ]TIO|POVOADO|FAZENDA|CONJ|CONJUNTO|LOTEAMENTO|LOT|ESTRADA|ROD|RODOVIA|PRA[CÇ]A|VILA|BECO|LADEIRA|ALAMEDA|QUADRA)\b/i;
+    // O CAD guarda a cidade em Title Case com conectivos minúsculos ("Palmeira
+    // dos Índios", "Barra de São Miguel"); a denúncia costuma vir em CAIXA ALTA.
+    // Converte pro padrão do CAD pra a busca por cidade (eq) casar.
+    const _conectivos = new Set(['de', 'do', 'da', 'dos', 'das', 'e', 'di', 'du', 'del', 'la']);
+    function cidadePadraoCad(s) {
+        return (s || '').toLowerCase().trim().split(/\s+/).map((w, i) =>
+            (!w ? w : (i > 0 && _conectivos.has(w)) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
+    }
     function parseLocalTexto(texto, cidadeNome) {
         const t = plainText(texto || '').replace(/^\s*LOCAL\s*:\s*/i, '').split(/HIST[OÓ]RICO\s*:/i)[0];
         const segs = t.split(/[,\n;]+/).map(s => s.trim()).filter(Boolean)
@@ -416,7 +424,7 @@
                 <small>indício — endereço/nome podem vir incompletos na denúncia</small></div>
             <div class="pm-cad-sec"><b>Ocorrências neste endereço</b>
                 <div class="pm-cad-campos">
-                    <input id="pm-cad-cidade" placeholder="Cidade" value="${esc(p.cidade)}">
+                    <input id="pm-cad-cidade" placeholder="Cidade" value="${esc(cidadePadraoCad(p.cidade))}">
                     <input id="pm-cad-bairro" placeholder="Bairro (opcional)">
                     <input id="pm-cad-logr" placeholder="Logradouro (contém)" value="${esc(p.logradouro)}">
                     <button class="p2-btn pri" id="pm-cad-btn-end"><i class="fa-solid fa-location-dot"></i> Buscar endereço</button>
@@ -496,7 +504,7 @@
                 <div class="pm-cad-campos">
                     <input id="cadlogr-${i}" placeholder="Logradouro (contém)" value="${esc(p.logradouro)}">
                     <input id="cadbairro-${i}" placeholder="Bairro (opcional)">
-                    <input id="cadcidade-${i}" placeholder="Cidade (opcional)">
+                    <input id="cadcidade-${i}" placeholder="Cidade" value="${esc(cidadePadraoCad(cidadeNome))}">
                     <button class="p2-btn pri" data-cadend="${i}"><i class="fa-solid fa-location-dot"></i> Buscar endereço</button>
                 </div>
                 ${p.dica ? `<div class="pm-cad-dica">Da denúncia: ${esc(p.dica)}${cidadeNome ? ' · cidade: ' + esc(cidadeNome) : ''}</div>` : ''}
