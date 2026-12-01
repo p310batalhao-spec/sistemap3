@@ -14,10 +14,11 @@
     const CAMPOS = {
         numero: ['numero'],
         endereco: ['cidade', 'bairro', 'logradouro'],
-        data: ['dataIni', 'dataFim'],
+        data: ['dataIni', 'dataFim', 'unidade'],
         militar: ['militar', 'dataIni', 'dataFim'],
         nome: ['nome'],
     };
+    let unidadesCarregadas = false;
     const DICA = {
         numero: 'Digite o número do boletim (só os dígitos).',
         endereco: 'Logradouro é "contém". Cidade ajuda a estreitar (opcional).',
@@ -34,6 +35,20 @@
         document.querySelectorAll('.co-campo').forEach(c => c.classList.toggle('hide', !vis.has(c.dataset.c)));
         $('co-dica').textContent = DICA[modo] || '';
         $('co-lista').innerHTML = ''; $('co-cont').textContent = ''; $('co-msg').textContent = '';
+        if (modo === 'data') carregarUnidades();
+    }
+    async function carregarUnidades() {
+        if (unidadesCarregadas) return;
+        const sel = $('co-unidade'); if (!sel) return;
+        try {
+            const r = await fetch(BACKEND + '/cad/unidades');
+            if (!r.ok) return;
+            const j = await r.json();
+            if (j.ok && j.unidades && j.unidades.length) {
+                sel.innerHTML = '<option value="">Todas as unidades</option>' + j.unidades.map(u => `<option value="${esc(u.valor)}">${esc(u.nome)}</option>`).join('');
+                unidadesCarregadas = true;
+            }
+        } catch (e) { /* mantém "Todas" */ }
     }
 
     function val(id) { const e = $(id); return e ? (e.value || '').trim() : ''; }
@@ -46,7 +61,7 @@
         const corpo = { modo: modo };
         if (modo === 'numero') corpo.boletim = val('co-numero');
         else if (modo === 'endereco') { corpo.cidade = val('co-cidade'); corpo.bairro = val('co-bairro'); corpo.logradouro = val('co-logradouro'); }
-        else if (modo === 'data') { corpo.dataIni = val('co-dataIni'); corpo.dataFim = val('co-dataFim'); }
+        else if (modo === 'data') { corpo.dataIni = val('co-dataIni'); corpo.dataFim = val('co-dataFim'); corpo.unidade = val('co-unidade'); }
         else if (modo === 'militar') { corpo.militar = val('co-militar'); corpo.dataIni = val('co-dataIni'); corpo.dataFim = val('co-dataFim'); }
         else if (modo === 'nome') corpo.nome = val('co-nome');
         try {
