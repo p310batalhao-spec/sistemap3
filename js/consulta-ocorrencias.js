@@ -88,7 +88,7 @@
                     <span class="co-item-data">${esc(o.dataHora || '')}</span>
                 </div>
                 <div class="co-item-meta">${esc([o.endereco, o.situacao, o.unidade].filter(Boolean).join(' · '))}</div>
-                <div class="co-det" id="co-det-${i}" data-hash="${esc(o.hash || '')}" data-hashr="${esc(o.hashResumido || '')}" data-bol="${esc(o.numero || '')}"></div>
+                <div class="co-det" id="co-det-${i}" data-hash="${esc(o.hash || '')}" data-hashr="${esc(o.hashResumido || '')}" data-hasht="${esc(o.hashTco || '')}" data-bol="${esc(o.numero || '')}"></div>
             </div>`).join('');
         document.querySelectorAll('[data-exp]').forEach(el => el.onclick = () => expandir(el.dataset.exp));
     }
@@ -124,26 +124,29 @@
         if (box.classList.contains('aberto')) { box.classList.remove('aberto'); return; }
         box.classList.add('aberto');
         if (box.dataset.carregado) return;
-        const hash = box.dataset.hash, hashr = box.dataset.hashr, bol = box.dataset.bol;
+        const hash = box.dataset.hash, hashr = box.dataset.hashr, hasht = box.dataset.hasht, bol = box.dataset.bol;
         box.innerHTML = '<div class="co-load">Abrindo detalhes…</div>';
         try {
             const r = await fetch(BACKEND + '/cad/ocorrencia-detalhe-hash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hash: hash, scSession: SC.scSession, scInit: SC.scInit }) });
             const j = await r.json();
             if (!j.ok) { box.innerHTML = '<div class="co-vazio" style="color:var(--p3-danger)">' + esc(j.erro || 'Não foi possível abrir o detalhe.') + '</div>'; return; }
-            box.innerHTML = montarDetalhe(j, hash, hashr, bol);
+            box.innerHTML = montarDetalhe(j, hash, hashr, hasht, bol);
             box.dataset.carregado = '1';
             const pc = box.querySelector('.co-print[data-modo="completo"]'); if (pc) pc.onclick = () => imprimirBoletim(pc, hash, 'completo');
             const pr = box.querySelector('.co-print[data-modo="resumido"]'); if (pr) pr.onclick = () => imprimirBoletim(pr, hashr, 'resumido');
+            const pt = box.querySelector('.co-print[data-modo="tco"]'); if (pt) pt.onclick = () => imprimirBoletim(pt, hasht, 'tco');
         } catch (e) { box.innerHTML = '<div class="co-vazio" style="color:var(--p3-danger)">Atualizador local indisponível (' + esc(e.message) + ').</div>'; }
     }
-    function montarDetalhe(j, hash, hashr, bol) {
+    function montarDetalhe(j, hash, hashr, hasht, bol) {
         const campos = j.campos || {}, env = j.envolvidos || [];
         const linhas = Object.keys(campos).filter(k => campos[k] && String(campos[k]).trim() && !/^(_|id)/i.test(k))
             .map(k => `<div class="co-kv"><b>${esc(k)}</b>${esc(String(campos[k]))}</div>`).join('');
         const envHtml = env.length ? '<div class="co-sec">Envolvidos</div><div class="co-env">' + env.map(p =>
             `<div class="co-env-item"><b>${esc(p.Nome || p.nome || '—')}</b> <span class="co-papel">${esc(p.Envolvimento || p.envolvimento || '—')}</span>${(p.CPF || p.cpf) ? ' · CPF ' + esc(p.CPF || p.cpf) : ''}</div>`).join('') + '</div>' : '';
+        const btnSec = 'style="background:var(--p3-surface);color:var(--p3-blue-700)"';
         return `<div class="co-det-acoes"><button class="co-print" data-modo="completo">🖨 Boletim completo</button>`
-            + (hashr ? `<button class="co-print" data-modo="resumido" style="background:var(--p3-surface);color:var(--p3-blue-700)">🖨 Boletim resumido</button>` : '')
+            + (hashr ? `<button class="co-print" data-modo="resumido" ${btnSec}>🖨 Boletim resumido</button>` : '')
+            + (hasht ? `<button class="co-print" data-modo="tco" ${btnSec}>🖨 Visão TCO</button>` : '')
             + `</div>`
             + (linhas ? '<div class="co-sec">Ocorrência Nº ' + esc(bol) + '</div><div class="co-grid">' + linhas + '</div>' : '')
             + envHtml;
