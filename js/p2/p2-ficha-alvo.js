@@ -34,7 +34,9 @@
             return;
         }
         const g = (t, q) => sb.get(t, q).catch(() => []);
-        const [apelidos, faccoes, orcrim, vincRaw, denun, mand, veic, imgs] = await Promise.all([
+        // Vínculos do CAD (criados no cruzamento da denúncia) — por CPF só dígitos.
+        const cpfDig = (pessoa.cpf || '').replace(/\D/g, '');
+        const [apelidos, faccoes, orcrim, vincRaw, denun, mand, veic, imgs, denVinc] = await Promise.all([
             g('tb_pessoa_apelidos', 'select=apelido&pessoa_id=eq.' + pid),
             g('tb_faccao_pessoas', 'select=funcao,is_ativa,data_inicio,faccao:tb_faccoes(nome,tipo_grupo)&pessoa_id=eq.' + pid),
             g('tb_orcrim_pessoas', 'select=funcao,is_ativa,orcrim:tb_orcrim(nome)&pessoa_id=eq.' + pid),
@@ -43,6 +45,7 @@
             g('tb_mandado_pessoas', 'select=papel,mandado:tb_mandados(numero_mandado,tipo_mandado,status,situacao_judicial,tipo_crime,vara_comarca)&pessoa_id=eq.' + pid),
             g('tb_veiculos', 'select=placa,modelo,cor&proprietario_id=eq.' + pid),
             g('tb_imagens', 'select=id,arquivo_path,thumb_path,is_principal,legenda&entidade_tipo=eq.pessoa&pessoa_id=eq.' + pid),
+            cpfDig ? g('tb_denuncia_vinculos', 'select=*,denuncia:tb_denuncias(numero,tipo,data_denuncia,status_operacional)&tipo=eq.pessoa&referencia=eq.' + cpfDig + '&order=criado_em.desc') : Promise.resolve([]),
         ]);
 
         // Resolve nomes das outras pontas dos vínculos.
@@ -62,7 +65,7 @@
         }))).filter(Boolean);
         fotos.sort((a, b) => (b.principal ? 1 : 0) - (a.principal ? 1 : 0));
 
-        render({ pessoa, apelidos: apelidos.map(a => a.apelido).filter(Boolean), faccoes, orcrim, vinculos, denun: denun.map(d => d.denuncia).filter(Boolean), mand, veic, fotos });
+        render({ pessoa, apelidos: apelidos.map(a => a.apelido).filter(Boolean), faccoes, orcrim, vinculos, denun: denun.map(d => d.denuncia).filter(Boolean), mand, veic, fotos, denVinc });
     }
 
     function render(d) {
@@ -80,6 +83,10 @@
             <small>${esc(v.tipo)}${v.sub && v.sub !== v.tipo ? ' · ' + esc(v.sub) : ''}${v.obs ? ' — ' + esc(v.obs) : ''}</small></div>`).join('') : vazio();
         const secDenun = d.denun.length ? d.denun.map(x => `<div class="fa-item"><b>Nº ${esc(x.numero || '—')}</b> — ${esc(x.tipo || '')}
             <small>${esc(dataBr(x.data_denuncia))} · ${esc(x.status_operacional || '')}</small></div>`).join('') : vazio();
+        const denVinc = d.denVinc || [];
+        const secDenVinc = denVinc.length ? denVinc.map(v => { const dn = v.denuncia || {};
+            return `<div class="fa-item"><b>Denúncia Nº ${esc(dn.numero || '—')}</b>${v.papel ? ' <span style="color:var(--p2-accent-line)">· ' + esc(v.papel) + '</span>' : ''}
+            <small>${esc([dn.tipo, dataBr(dn.data_denuncia), dn.status_operacional].filter(Boolean).join(' · '))}</small></div>`; }).join('') : vazio('Nenhuma denúncia vinculada a este CPF.');
         const secMand = d.mand.length ? d.mand.map(m => m.mandado ? `<div class="fa-item"><b>${esc(m.mandado.numero_mandado || 'Mandado')}</b> — ${esc(m.mandado.tipo_mandado || '')}
             <small>${esc([m.papel, m.mandado.tipo_crime, m.mandado.situacao_judicial || m.mandado.status, m.mandado.vara_comarca].filter(Boolean).join(' · '))}</small></div>` : '').join('') : vazio();
         const secVeic = d.veic.length ? d.veic.map(v => `<div class="fa-item"><b>${esc(v.placa || '—')}</b> — ${esc([v.modelo, v.cor].filter(Boolean).join(' · '))}</div>`).join('') : vazio();
@@ -111,6 +118,7 @@
                 <div style="display:flex;flex-direction:column;gap:16px">
                     <div class="fa-sec"><h2><i class="fa-solid fa-diagram-project"></i> Vínculos <span class="cont">${d.vinculos.length}</span></h2>${secVinculos}</div>
                     <div class="fa-sec"><h2><i class="fa-solid fa-phone-volume"></i> Denúncias <span class="cont">${d.denun.length}</span></h2>${secDenun}</div>
+                    <div class="fa-sec"><h2><i class="fa-solid fa-link"></i> Vínculos de denúncia (CAD) <span class="cont">${denVinc.length}</span></h2>${secDenVinc}</div>
                     <div class="fa-sec"><h2><i class="fa-solid fa-handcuffs"></i> Mandados <span class="cont">${d.mand.length}</span></h2>${secMand}</div>
                 </div>
                 <div style="display:flex;flex-direction:column;gap:16px">

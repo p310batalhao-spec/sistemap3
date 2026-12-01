@@ -33,6 +33,7 @@
 
     let OPS = [], EQUIPES = {}, CIDADES = {}, filtro = { q: '', status: 'todas' };
     let OP = null, VINC = [], DBURL = null;
+    let _denVincDen = {}, _denVincPes = {};  // vínculos do CAD (tb_denuncia_vinculos) por denúncia / por pessoa (ficha)
     let RELOPS = [];                    // RELOPs já produzidos (tb_relops do Echelon)
     let prefRelop = null;              // RELOP de origem ao criar operação (provisão p/ salvar)
     let vista = 'calendario';           // 'calendario' (padrão) | 'lista'
@@ -524,7 +525,41 @@
         OP = o; history.replaceState(null, '', location.pathname + '?op=' + o.id);
         alvo.innerHTML = `<div class="p2-empty"><div class="ic">⏳</div><p>Abrindo operação…</p></div>`;
         try { VINC = await sb.get('tb_p2_operacao_vinculos', 'select=*&operacao_id=eq.' + o.id + '&order=criado_em'); } catch (e) { VINC = []; }
+        await carregarDenVinc();
         renderWorkspace();
+    }
+    // Pré-carrega os vínculos do CAD (tb_denuncia_vinculos) das denúncias e das
+    // fichas (pessoas, por CPF) que estão nesta operação, p/ mostrar sob cada uma.
+    async function carregarDenVinc() {
+        _denVincDen = {}; _denVincPes = {};
+        try {
+            const denIds = [...new Set(VINC.filter(v => v.tipo === 'denuncia').map(v => v.ref_id).filter(Boolean))];
+            if (denIds.length) {
+                const rows = await sb.get('tb_denuncia_vinculos', 'select=*&denuncia_id=in.(' + denIds.join(',') + ')&order=criado_em.desc').catch(() => []);
+                rows.forEach(r => { (_denVincDen[r.denuncia_id] = _denVincDen[r.denuncia_id] || []).push(r); });
+            }
+            const pesIds = [...new Set(VINC.filter(v => v.tipo === 'ficha_alvo').map(v => v.ref_id).filter(Boolean))];
+            if (pesIds.length) {
+                const ppl = await sb.get('tb_pessoas', 'select=id,cpf&id=in.(' + pesIds.join(',') + ')').catch(() => []);
+                const cpfPorId = {}, cpfs = [];
+                ppl.forEach(p => { const c = (p.cpf || '').replace(/\D/g, ''); if (c) { cpfPorId[p.id] = c; cpfs.push(c); } });
+                if (cpfs.length) {
+                    const rows = await sb.get('tb_denuncia_vinculos', 'select=*,denuncia:tb_denuncias(numero)&tipo=eq.pessoa&referencia=in.(' + cpfs.join(',') + ')&order=criado_em.desc').catch(() => []);
+                    const porCpf = {}; rows.forEach(r => { (porCpf[r.referencia] = porCpf[r.referencia] || []).push(r); });
+                    pesIds.forEach(id => { const c = cpfPorId[id]; if (c && porCpf[c]) _denVincPes[id] = porCpf[c]; });
+                }
+            }
+        } catch (e) { /* silencioso — a operação ainda abre sem os vínculos do CAD */ }
+    }
+    function _subVincHtml(tipo, refId) {
+        const lista = tipo === 'denuncia' ? _denVincDen[refId] : (tipo === 'ficha_alvo' ? _denVincPes[refId] : null);
+        if (!lista || !lista.length) return '';
+        return '<div class="op-denvinc">' + lista.map(r => {
+            const dd = r.dados || {}, ic = r.tipo === 'ocorrencia' ? '📄' : '👤';
+            const extra = (tipo === 'ficha_alvo' && r.denuncia) ? ` <small>(denúncia Nº ${esc(r.denuncia.numero || '—')})</small>` : '';
+            const meta = r.tipo === 'ocorrencia' ? [dd.data, dd.tipificacao].filter(Boolean).join(' · ') : [r.papel, dd.cpf ? 'CPF ' + dd.cpf : ''].filter(Boolean).join(' · ');
+            return `<div class="op-denvinc-item">${ic} <b>${esc(r.rotulo || '—')}</b>${extra}${meta ? ` <small>${esc(meta)}</small>` : ''}</div>`;
+        }).join('') + '</div>';
     }
     function renderWorkspace() {
         const o = OP, st = STATUS[o.status] || STATUS.planejamento;
@@ -578,7 +613,7 @@
             ${itens.length ? itens.map(v => `<div class="vinc"><span class="vinc-ic">${t.ic}</span>
                 <span class="vinc-tx"><b>${esc(v.rotulo || v.ref_id)}${v.dados && v.dados.auto ? ' <span style="font-size:.62rem;color:var(--p2-accent)">(auto)</span>' : ''}</b>${v.dados && v.dados.sub ? `<small>${esc(v.dados.sub)}</small>` : ''}</span>
                 ${tipo === 'ficha_alvo' ? `<a class="p2-btn" style="padding:4px 8px;font-size:.72rem" href="p2-ficha-alvo.html?pessoa_id=${esc(v.ref_id)}">ver</a>` : ''}
-                <button class="vinc-x" data-desvinc="${esc(v.id)}" title="Desvincular">✕</button></div>`).join('')
+                <button class="vinc-x" data-desvinc="${esc(v.id)}" title="Desvincular">✕</button></div>${_subVincHtml(tipo, v.ref_id)}`).join('')
             : '<div class="fa-vazio" style="color:var(--p2-txt-dim2);font-size:.8rem">Nada vinculado.</div>'}</div>`;
     }
 

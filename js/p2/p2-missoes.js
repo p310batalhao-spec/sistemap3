@@ -557,7 +557,9 @@
         const cab = `<div class="pm-cad-cont">${lista.length} ocorrência(s) · <i>clique na linha p/ detalhes</i></div>`;
         return cab + '<div class="pm-cad-lista">' + lista.map(d => {
             // Cada linha é uma PESSOA/ocorrência; o vínculo é da pessoa DAQUELA linha.
-            const vinc = { tipo: 'pessoa', referencia: String(d.cpf || d.nome || ''), rotulo: d.nome || '', papel: d.papel || '', dados: { cpf: d.cpf, vulgo: d.vulgo, mae: d.mae, nascimento: d.dataNascimento, ocorrencia: d.numero } };
+            // referência = CPF só dígitos (chave p/ casar na Ficha Alvo); sem CPF usa o nome.
+            const cpfDig = String(d.cpf || '').replace(/\D/g, '');
+            const vinc = { tipo: 'pessoa', referencia: cpfDig || (d.nome || ''), rotulo: d.nome || '', papel: d.papel || '', dados: { cpf: d.cpf, vulgo: d.vulgo, mae: d.mae, nascimento: d.dataNascimento, ocorrencia: d.numero } };
             return `<div class="pm-cad-item cliq-pessoa" data-json="${encodeURIComponent(JSON.stringify(d))}">
                 <div class="pm-cad-item-top"><b>${esc(d.nome || '—')} <span class="pm-cad-papel ${_papelCls(d.papel)}">${esc(d.papel || '—')}</span></b><span>${esc(d.data || '')}</span></div>
                 <div class="pm-cad-item-tip">Nº ${esc(d.numero || '—')} · ${esc(d.tipificacao || '')}</div>
