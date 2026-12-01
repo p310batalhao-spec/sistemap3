@@ -159,9 +159,13 @@
             const r = await fetch(BACKEND + '/cad/boletim-html', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hash: hash, modo: modo || 'completo', scSession: SC.scSession, scInit: SC.scInit }) });
             const j = await r.json();
             if (!j.ok || !j.html) { alert(j.erro || 'Não foi possível gerar o boletim.'); return; }
+            // Blob URL (não document.write): o TCO pode ter vários MB (imagens
+            // embutidas) e o document.write trava/trunca nesse tamanho.
             const ifr = $('co-print-frame');
-            const doc = ifr.contentWindow.document;
-            doc.open(); doc.write(j.html); doc.close();  // o HTML do CAD dispara window.print() sozinho ao carregar
+            if (ifr.src && ifr.src.indexOf('blob:') === 0) { try { URL.revokeObjectURL(ifr.src); } catch (e) { } }
+            const blob = new Blob([j.html], { type: 'text/html;charset=utf-8' });
+            ifr.onload = function () { try { ifr.contentWindow.focus(); ifr.contentWindow.print(); } catch (e) { } };
+            ifr.src = URL.createObjectURL(blob);
         } catch (e) { alert('Falha ao imprimir: ' + (e.message || e)); }
         finally { btn.disabled = false; btn.textContent = txt; }
     }
