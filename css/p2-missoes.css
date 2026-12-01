@@ -183,3 +183,9 @@
 .pm-ocor-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 16px; }
 .pm-ocor-kv { font-size: .8rem; padding: 4px 0; border-bottom: 1px dotted var(--p2-line); color: var(--p2-txt); }
 .pm-ocor-kv b { color: var(--p2-txt-dim); font-weight: 600; margin-right: 6px; }
+/* botão de vincular (ocorrência/pessoa → denúncia) */
+.pm-cad-item-acoes { margin-top: 7px; display: flex; justify-content: flex-end; }
+.pm-cad-vinc { display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border-radius: 8px; cursor: pointer; font-size: .73rem; font-weight: 700; border: 1px solid var(--p2-accent-line); background: var(--p2-accent-soft); color: var(--p2-accent-line); margin-left: 8px; }
+.pm-cad-vinc:hover { background: var(--p2-accent); color: #fff; border-color: transparent; }
+.pm-cad-vinc.on { background: rgba(43,227,166,.16); color: #2be3a6; border-color: rgba(43,227,166,.4); cursor: default; }
+.pm-cad-vinc:disabled { cursor: default; opacity: .9; }

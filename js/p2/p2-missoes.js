@@ -379,6 +379,12 @@
                 });
                 const d = Array.isArray(nova) ? nova[0] : nova;
                 if (it.equipeId && d && d.id) await atribuirEquipe(d.id, it.equipeId, it.numero);
+                // persiste os vínculos (ocorrências/pessoas) marcados no cadastro
+                if (it.vinculos && it.vinculos.length && d && d.id) {
+                    for (const v of it.vinculos) {
+                        try { await sb.insert('tb_denuncia_vinculos', { denuncia_id: d.id, tipo: v.tipo, referencia: v.referencia, rotulo: v.rotulo || '', papel: v.papel || null, dados: v.dados || {} }); } catch (e) { /* ignora individual */ }
+                    }
+                }
                 ok++;
             }
             msg(`${ok} denúncia(s) salva(s)${dup ? ' · ' + dup + ' já existia(m)' : ''}.`, 'ok');
@@ -446,15 +452,18 @@
             </div>
         </div>`;
     }
-    function renderOcorrenciasCad(lista, sc) {
+    function renderOcorrenciasCad(lista, sc, ctx) {
         if (!lista || !lista.length) return '<div class="pm-cad-vazio">Nenhuma ocorrência encontrada nesse endereço (ou o endereço não casou — tente ajustar/encurtar o logradouro).</div>';
         const scs = esc((sc && sc.scSession) || ''), sci = esc((sc && sc.scInit) || '');
-        return `<div class="pm-cad-cont">${lista.length} ocorrência(s) · <i>clique para ver detalhes</i></div><div class="pm-cad-lista">` + lista.map(o => `
-            <div class="pm-cad-item cliq-ocor" data-bol="${esc(o.numero || '')}" data-hash="${esc(o.hash || '')}" data-scs="${scs}" data-sci="${sci}">
+        return `<div class="pm-cad-cont">${lista.length} ocorrência(s) · <i>clique para ver detalhes</i></div><div class="pm-cad-lista">` + lista.map(o => {
+            const vinc = { tipo: 'ocorrencia', referencia: String(o.numero || ''), rotulo: 'Nº ' + (o.numero || ''), papel: '', dados: { data: o.dataHora, tipificacao: o.tipificacao, endereco: o.endereco, situacao: o.situacao, unidade: o.unidade } };
+            return `<div class="pm-cad-item cliq-ocor" data-bol="${esc(o.numero || '')}" data-hash="${esc(o.hash || '')}" data-scs="${scs}" data-sci="${sci}">
                 <div class="pm-cad-item-top"><b>Nº ${esc(o.numero || '—')}</b><span>${esc(o.dataHora || '')}</span></div>
                 <div class="pm-cad-item-tip">${esc(o.tipificacao || o.evento || '—')}</div>
                 <div class="pm-cad-item-meta">${esc([o.endereco, o.situacao, o.unidade].filter(Boolean).join(' · '))}</div>
-            </div>`).join('') + '</div>';
+                ${ctx ? `<div class="pm-cad-item-acoes"><button class="pm-cad-vinc" data-ctx="${esc(ctx)}" data-vinc="${encodeURIComponent(JSON.stringify(vinc))}">🔗 Vincular à denúncia</button></div>` : ''}
+            </div>`;
+        }).join('') + '</div>';
     }
     function renderPessoasCad(lista) {
         if (!lista || !lista.length) return '<div class="pm-cad-vazio">Nenhuma pessoa encontrada no CAD com esse nome/vulgo.</div>';
@@ -479,7 +488,8 @@
             });
             if (r.status === 404) { dest.innerHTML = '<div class="pm-cad-erro">Recurso disponível após atualizar o executável do Sistema P3.</div>'; return; }
             const j = await r.json();
-            dest.innerHTML = j.ok ? renderOcorrenciasCad(j.ocorrencias) : `<div class="pm-cad-erro">${esc(j.erro || 'Falha na busca.')}</div>`;
+            const ctx = window.__pmDetId ? 'det:' + window.__pmDetId : '';
+            dest.innerHTML = j.ok ? renderOcorrenciasCad(j.ocorrencias, { scSession: j.scSession, scInit: j.scInit }, ctx) : `<div class="pm-cad-erro">${esc(j.erro || 'Falha na busca.')}</div>`;
         } catch (e) { dest.innerHTML = `<div class="pm-cad-erro">Atualizador local indisponível (${esc(e.message)}).</div>`; }
     }
     async function buscarPessoaNomeCad() {
@@ -489,11 +499,11 @@
         if (!nome && !vulgo) { dest.innerHTML = '<div class="pm-cad-erro">Informe nome ou vulgo.</div>'; return; }
         dest.innerHTML = '<div class="pm-cad-load"><i class="fa-solid fa-spinner fa-spin"></i> Consultando o CAD…</div>';
         try {
-            const qs = new URLSearchParams({ nome: nome, apelido: vulgo, mae: '', pai: '' }).toString();
-            const r = await fetch(BACKEND + '/pessoa/buscar-por-nome?' + qs);
+            const r = await fetch(BACKEND + '/cad/envolvidos-por-nome', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nome: nome, vulgo: vulgo }) });
             if (r.status === 404) { dest.innerHTML = '<div class="pm-cad-erro">Recurso disponível após atualizar o executável do Sistema P3.</div>'; return; }
             const j = await r.json();
-            dest.innerHTML = j.ok ? renderPessoasCad(j.pessoas) : `<div class="pm-cad-erro">${esc(j.erro || 'Falha na busca.')}</div>`;
+            const ctx = window.__pmDetId ? 'det:' + window.__pmDetId : '';
+            dest.innerHTML = j.ok ? renderEnvolvimentos(j.envolvimentos, ctx) : `<div class="pm-cad-erro">${esc(j.erro || 'Falha na busca.')}</div>`;
         } catch (e) { dest.innerHTML = `<div class="pm-cad-erro">Atualizador local indisponível (${esc(e.message)}).</div>`; }
     }
 
@@ -538,14 +548,15 @@
             const r = await fetch(BACKEND + '/cad/ocorrencias-por-endereco', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(campos) });
             if (r.status === 404) { dest.innerHTML = '<div class="pm-cad-erro">Recurso disponível após atualizar o executável do Sistema P3.</div>'; return; }
             const j = await r.json();
-            dest.innerHTML = j.ok ? renderOcorrenciasCad(j.ocorrencias, { scSession: j.scSession, scInit: j.scInit }) : `<div class="pm-cad-erro">${esc(j.erro || 'Falha na busca.')}</div>`;
+            dest.innerHTML = j.ok ? renderOcorrenciasCad(j.ocorrencias, { scSession: j.scSession, scInit: j.scInit }, 'lote:' + i) : `<div class="pm-cad-erro">${esc(j.erro || 'Falha na busca.')}</div>`;
         } catch (e) { dest.innerHTML = `<div class="pm-cad-erro">Atualizador local indisponível (${esc(e.message)}).</div>`; }
     }
     const _papelCls = p => { const t = normBusca(p || ''); if (/\bAUTOR\b|SUSPEITO|CONDUTOR/.test(t)) return 'autor'; if (/VITIMA/.test(t)) return 'vitima'; if (/TESTEMUNHA/.test(t)) return 'test'; return 'outro'; };
-    function renderEnvolvimentos(lista) {
+    function renderEnvolvimentos(lista, ctx) {
         if (!lista || !lista.length) return '<div class="pm-cad-vazio">Nenhuma ocorrência encontrada para esse nome/vulgo no CAD.</div>';
         const p0 = lista[0];
-        const cab = `<div class="pm-cad-cont">${lista.length} ocorrência(s)${p0.cpf ? ' · CPF ' + esc(p0.cpf) : ''}${p0.vulgo ? ' · vulgo ' + esc(p0.vulgo) : ''} · <i>clique para ver detalhes</i></div>`;
+        const vincP = { tipo: 'pessoa', referencia: String(p0.cpf || p0.nome || ''), rotulo: p0.nome || '', papel: p0.papel || '', dados: { cpf: p0.cpf, vulgo: p0.vulgo, mae: p0.mae, nascimento: p0.dataNascimento } };
+        const cab = `<div class="pm-cad-cont">${lista.length} ocorrência(s)${p0.cpf ? ' · CPF ' + esc(p0.cpf) : ''}${p0.vulgo ? ' · vulgo ' + esc(p0.vulgo) : ''} · <i>clique p/ detalhes</i>${ctx ? ` <button class="pm-cad-vinc" data-ctx="${esc(ctx)}" data-vinc="${encodeURIComponent(JSON.stringify(vincP))}">🔗 Vincular ${esc(p0.nome || 'pessoa')} à denúncia</button>` : ''}</div>`;
         return cab + '<div class="pm-cad-lista">' + lista.map(d => `
             <div class="pm-cad-item cliq-pessoa" data-json="${encodeURIComponent(JSON.stringify(d))}">
                 <div class="pm-cad-item-top"><b>Nº ${esc(d.numero || '—')} <span class="pm-cad-papel ${_papelCls(d.papel)}">${esc(d.papel || '—')}</span></b><span>${esc(d.data || '')}</span></div>
@@ -563,7 +574,7 @@
             const r = await fetch(BACKEND + '/cad/envolvidos-por-nome', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nome: nome, vulgo: vulgo }) });
             if (r.status === 404) { dest.innerHTML = '<div class="pm-cad-erro">Recurso disponível após atualizar o executável do Sistema P3.</div>'; return; }
             const j = await r.json();
-            dest.innerHTML = j.ok ? renderEnvolvimentos(j.envolvimentos) : `<div class="pm-cad-erro">${esc(j.erro || 'Falha na busca.')}</div>`;
+            dest.innerHTML = j.ok ? renderEnvolvimentos(j.envolvimentos, 'lote:' + i) : `<div class="pm-cad-erro">${esc(j.erro || 'Falha na busca.')}</div>`;
         } catch (e) { dest.innerHTML = `<div class="pm-cad-erro">Atualizador local indisponível (${esc(e.message)}).</div>`; }
     }
     // Cruzamento AUTOMÁTICO ao detectar as denúncias — roda endereço + nome de
@@ -651,10 +662,35 @@
         document.getElementById('pm-ocor-body').innerHTML = '<div class="pm-ocor-sec">Envolvido na ocorrência</div><div class="pm-ocor-grid">' + (linhas || '<div class="pm-cad-vazio">Sem dados.</div>') + '</div>';
         m.classList.add('aberto');
     }
+    // ── Vínculos: ocorrência/pessoa → denúncia. No CADASTRO (sem id ainda)
+    //    fica pendente em ITENS[i].vinculos e é gravado ao salvar; no DETALHE
+    //    da denúncia já salva, grava na hora no Supabase (tb_denuncia_vinculos).
+    function _marcarVinc(btn, txt) { btn.disabled = true; btn.classList.add('on'); btn.textContent = '✓ ' + txt; }
+    async function vincularItem(btn) {
+        let vinc; try { vinc = JSON.parse(decodeURIComponent(btn.dataset.vinc || '')); } catch (x) { return; }
+        const ctx = btn.dataset.ctx || ''; const sep = ctx.indexOf(':');
+        const modo = ctx.slice(0, sep), ref = ctx.slice(sep + 1);
+        if (!vinc.referencia) { alert('Sem referência (CPF/boletim) para vincular.'); return; }
+        if (modo === 'lote') {
+            const i = +ref; if (!ITENS[i]) return;
+            ITENS[i].vinculos = ITENS[i].vinculos || [];
+            if (!ITENS[i].vinculos.some(v => v.tipo === vinc.tipo && v.referencia === vinc.referencia)) ITENS[i].vinculos.push(vinc);
+            _marcarVinc(btn, 'Vinculado · salva ao gravar');
+        } else if (modo === 'det') {
+            btn.disabled = true; const antigo = btn.textContent; btn.textContent = '⏳ Vinculando…';
+            try {
+                await sb.insert('tb_denuncia_vinculos', { denuncia_id: ref, tipo: vinc.tipo, referencia: vinc.referencia, rotulo: vinc.rotulo || '', papel: vinc.papel || null, dados: vinc.dados || {} });
+                _marcarVinc(btn, 'Vinculado');
+            } catch (e) { btn.disabled = false; btn.textContent = antigo; alert('Não foi possível vincular: ' + (e.message || e)); }
+        }
+    }
+
     if (!window.__pmCadDetWired) {
         window.__pmCadDetWired = true;
         document.addEventListener('click', e => {
             if (!e.target.closest) return;
+            const vb = e.target.closest('.pm-cad-vinc');
+            if (vb) { e.stopPropagation(); vincularItem(vb); return; }
             const oc = e.target.closest('.pm-cad-item.cliq-ocor');
             if (oc) { abrirDetalheOcorHash(oc.dataset.bol, oc.dataset.hash, oc.dataset.scs, oc.dataset.sci); return; }
             const pe = e.target.closest('.pm-cad-item.cliq-pessoa[data-json]');
@@ -664,6 +700,7 @@
 
     function abrirDetalhe(id) {
         const d = denPorId(id); if (!d) return;
+        window.__pmDetId = id;  // contexto p/ vincular na denúncia já salva
         const st = statusInfo(d.status_operacional);
         const lin = (r, v, rich) => `<div class="pm-det-linha"><b>${esc(r)}</b><span class="${rich ? 'pm-rich' : ''}">${v || '—'}</span></div>`;
         document.getElementById('pm-det-tit').textContent = 'Denúncia nº ' + (d.numero || '');
