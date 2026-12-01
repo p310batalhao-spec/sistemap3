@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Consulta de Ocorrências — P3</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap">
+    <link rel="stylesheet" href="../css/theme.css">
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="shortcut icon" href="../img/favicon.ico" type="image/x-icon">
+    <style>
+        .co-wrap { max-width: 1100px; margin: 0 auto; padding: 22px 18px 60px; }
+        .co-head { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+        .co-head h1 { font: 800 1.5rem 'Inter', sans-serif; margin: 0; color: var(--p3-text); }
+        .co-head a { font-size: .82rem; color: var(--p3-blue-700); text-decoration: none; margin-left: auto; }
+        .co-sub { font-size: .85rem; color: var(--p3-text-muted); margin: 0 0 18px; }
+        .co-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+        .co-tab { padding: 8px 16px; border-radius: 999px; border: 1px solid var(--p3-border); background: var(--p3-surface); color: var(--p3-text-muted); font-size: .84rem; font-weight: 600; cursor: pointer; }
+        .co-tab.on { background: var(--p3-blue-700); color: #fff; border-color: var(--p3-blue-700); }
+        .co-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; background: var(--p3-surface); border: 1px solid var(--p3-border); border-radius: 12px; padding: 14px 16px; margin-bottom: 8px; }
+        .co-campo { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 150px; }
+        .co-campo.hide { display: none; }
+        .co-campo label { font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--p3-text-muted); }
+        .co-campo input { padding: 9px 11px; border-radius: 8px; border: 1px solid var(--p3-border); background: var(--p3-bg); color: var(--p3-text); font: 500 .88rem 'Inter', sans-serif; }
+        .co-campo input:focus { outline: none; border-color: var(--p3-blue-500); }
+        .co-btn { padding: 10px 20px; border-radius: 9px; border: none; background: var(--p3-blue-700); color: #fff; font: 700 .86rem 'Inter', sans-serif; cursor: pointer; }
+        .co-btn:disabled { opacity: .6; cursor: wait; }
+        .co-dica { font-size: .74rem; color: var(--p3-text-muted); margin: 0 0 16px; }
+        .co-msg { font-size: .86rem; padding: 10px 0; }
+        .co-msg.erro { color: var(--p3-danger); }
+        .co-cont { font-size: .8rem; color: var(--p3-text-muted); font-weight: 600; margin: 8px 0; }
+        .co-lista { display: flex; flex-direction: column; gap: 8px; }
+        .co-item { border: 1px solid var(--p3-border); border-radius: 11px; background: var(--p3-surface); overflow: hidden; }
+        .co-item-top { display: flex; align-items: center; gap: 10px; padding: 11px 14px; cursor: pointer; }
+        .co-item-top:hover { background: var(--p3-blue-100); }
+        .co-item-n { font-weight: 800; color: var(--p3-text); font-size: .9rem; }
+        .co-item-tip { flex: 1; min-width: 0; font-size: .82rem; color: var(--p3-blue-700); }
+        .co-item-data { font-size: .76rem; color: var(--p3-text-muted); white-space: nowrap; }
+        .co-papel { font-size: .62rem; font-weight: 800; padding: 1px 7px; border-radius: 999px; background: var(--p3-blue-100); color: var(--p3-blue-500); }
+        .co-item-meta { padding: 0 14px 10px; font-size: .78rem; color: var(--p3-text-muted); }
+        .co-det { border-top: 1px solid var(--p3-border); padding: 12px 14px; background: var(--p3-bg); display: none; }
+        .co-det.aberto { display: block; }
+        .co-det-acoes { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+        .co-print { padding: 7px 14px; border-radius: 8px; border: 1px solid var(--p3-blue-700); background: var(--p3-blue-700); color: #fff; font-size: .78rem; font-weight: 700; cursor: pointer; }
+        .co-print:disabled { opacity: .6; cursor: wait; }
+        .co-sec { font-size: .66rem; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--p3-blue-500); margin: 12px 0 6px; }
+        .co-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 3px 16px; }
+        .co-kv { font-size: .8rem; padding: 4px 0; border-bottom: 1px dotted var(--p3-border); color: var(--p3-text); }
+        .co-kv b { color: var(--p3-text-muted); font-weight: 600; margin-right: 6px; }
+        .co-env { display: flex; flex-direction: column; gap: 5px; }
+        .co-env-item { font-size: .8rem; color: var(--p3-text); }
+        .co-vazio, .co-load { font-size: .82rem; color: var(--p3-text-muted); padding: 8px 2px; }
+        @media (max-width: 680px) { .co-form { flex-direction: column; align-items: stretch; } }
+    </style>
+</head>
+
+<body>
+    <div class="co-wrap">
+        <div class="co-head">
+            <h1>🔎 Consulta de Ocorrências</h1>
+            <a href="../index.html">← Voltar</a>
+        </div>
+        <p class="co-sub">Busca direto no CAD. Clique numa ocorrência para expandir os detalhes; imprima o boletim no padrão do CAD.</p>
+
+        <div class="co-tabs" id="co-tabs">
+            <button class="co-tab on" data-modo="numero">Nº da ocorrência</button>
+            <button class="co-tab" data-modo="endereco">Endereço</button>
+            <button class="co-tab" data-modo="data">Data</button>
+            <button class="co-tab" data-modo="militar">Militar (atendente)</button>
+            <button class="co-tab" data-modo="nome">Nome (envolvido)</button>
+        </div>
+
+        <div class="co-form" id="co-form">
+            <div class="co-campo" data-c="numero"><label>Nº do boletim</label><input id="co-numero" placeholder="Ex.: 1440602"></div>
+            <div class="co-campo hide" data-c="cidade"><label>Cidade</label><input id="co-cidade" placeholder="Ex.: Palmeira dos Índios"></div>
+            <div class="co-campo hide" data-c="bairro"><label>Bairro</label><input id="co-bairro" placeholder="opcional"></div>
+            <div class="co-campo hide" data-c="logradouro"><label>Logradouro (contém)</label><input id="co-logradouro" placeholder="Ex.: Sítio Gavião"></div>
+            <div class="co-campo hide" data-c="militar"><label>Militar / atendente (contém)</label><input id="co-militar" placeholder="Nome do atendente"></div>
+            <div class="co-campo hide" data-c="nome"><label>Nome do envolvido (contém)</label><input id="co-nome" placeholder="Nome ou parte"></div>
+            <div class="co-campo hide" data-c="dataIni"><label>Data inicial</label><input id="co-dataIni" type="date"></div>
+            <div class="co-campo hide" data-c="dataFim"><label>Data final</label><input id="co-dataFim" type="date"></div>
+            <button class="co-btn" id="co-buscar">Buscar</button>
+        </div>
+        <p class="co-dica" id="co-dica"></p>
+
+        <div class="co-msg" id="co-msg"></div>
+        <div class="co-cont" id="co-cont"></div>
+        <div class="co-lista" id="co-lista"></div>
+    </div>
+    <iframe id="co-print-frame" style="position:fixed;right:0;bottom:0;width:0;height:0;border:0" title="impressão"></iframe>
+
+    <script src="../js/consulta-ocorrencias.js"></script>
+</body>
+
+</html>
