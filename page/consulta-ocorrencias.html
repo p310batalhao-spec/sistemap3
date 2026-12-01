@@ -57,11 +57,14 @@
 </head>
 
 <body>
-    <div class="co-wrap">
-        <div class="co-head">
-            <h1>🔎 Consulta de Ocorrências</h1>
-            <a href="../index.html">← Voltar</a>
-        </div>
+    <script src="../js/core/session.js"></script>
+    <script src="../js/core/header-nav.js" data-active=""></script>
+    <section class="pagecomplete">
+        <main>
+            <div class="co-wrap">
+                <div class="co-head">
+                    <h1>🔎 Consulta de Ocorrências</h1>
+                </div>
         <p class="co-sub">Busca direto no CAD. Clique numa ocorrência para expandir os detalhes; imprima o boletim no padrão do CAD.</p>
 
         <div class="co-tabs" id="co-tabs">
@@ -85,10 +88,12 @@
         </div>
         <p class="co-dica" id="co-dica"></p>
 
-        <div class="co-msg" id="co-msg"></div>
-        <div class="co-cont" id="co-cont"></div>
-        <div class="co-lista" id="co-lista"></div>
-    </div>
+                <div class="co-msg" id="co-msg"></div>
+                <div class="co-cont" id="co-cont"></div>
+                <div class="co-lista" id="co-lista"></div>
+            </div>
+        </main>
+    </section>
     <iframe id="co-print-frame" style="position:fixed;right:0;bottom:0;width:0;height:0;border:0" title="impressão"></iframe>
 
     <script src="../js/consulta-ocorrencias.js"></script>
