@@ -446,10 +446,11 @@
             </div>
         </div>`;
     }
-    function renderOcorrenciasCad(lista) {
+    function renderOcorrenciasCad(lista, sc) {
         if (!lista || !lista.length) return '<div class="pm-cad-vazio">Nenhuma ocorrência encontrada nesse endereço (ou o endereço não casou — tente ajustar/encurtar o logradouro).</div>';
+        const scs = esc((sc && sc.scSession) || ''), sci = esc((sc && sc.scInit) || '');
         return `<div class="pm-cad-cont">${lista.length} ocorrência(s) · <i>clique para ver detalhes</i></div><div class="pm-cad-lista">` + lista.map(o => `
-            <div class="pm-cad-item cliq" data-bol="${esc(o.numero || '')}" data-cid="${esc(o.cidade || '')}" data-logr="${esc(o.logradouro || '')}" data-bairro="${esc(o.bairro || '')}">
+            <div class="pm-cad-item cliq-ocor" data-bol="${esc(o.numero || '')}" data-hash="${esc(o.hash || '')}" data-scs="${scs}" data-sci="${sci}">
                 <div class="pm-cad-item-top"><b>Nº ${esc(o.numero || '—')}</b><span>${esc(o.dataHora || '')}</span></div>
                 <div class="pm-cad-item-tip">${esc(o.tipificacao || o.evento || '—')}</div>
                 <div class="pm-cad-item-meta">${esc([o.endereco, o.situacao, o.unidade].filter(Boolean).join(' · '))}</div>
@@ -537,7 +538,7 @@
             const r = await fetch(BACKEND + '/cad/ocorrencias-por-endereco', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(campos) });
             if (r.status === 404) { dest.innerHTML = '<div class="pm-cad-erro">Recurso disponível após atualizar o executável do Sistema P3.</div>'; return; }
             const j = await r.json();
-            dest.innerHTML = j.ok ? renderOcorrenciasCad(j.ocorrencias) : `<div class="pm-cad-erro">${esc(j.erro || 'Falha na busca.')}</div>`;
+            dest.innerHTML = j.ok ? renderOcorrenciasCad(j.ocorrencias, { scSession: j.scSession, scInit: j.scInit }) : `<div class="pm-cad-erro">${esc(j.erro || 'Falha na busca.')}</div>`;
         } catch (e) { dest.innerHTML = `<div class="pm-cad-erro">Atualizador local indisponível (${esc(e.message)}).</div>`; }
     }
     const _papelCls = p => { const t = normBusca(p || ''); if (/\bAUTOR\b|SUSPEITO|CONDUTOR/.test(t)) return 'autor'; if (/VITIMA/.test(t)) return 'vitima'; if (/TESTEMUNHA/.test(t)) return 'test'; return 'outro'; };
@@ -546,7 +547,7 @@
         const p0 = lista[0];
         const cab = `<div class="pm-cad-cont">${lista.length} ocorrência(s)${p0.cpf ? ' · CPF ' + esc(p0.cpf) : ''}${p0.vulgo ? ' · vulgo ' + esc(p0.vulgo) : ''} · <i>clique para ver detalhes</i></div>`;
         return cab + '<div class="pm-cad-lista">' + lista.map(d => `
-            <div class="pm-cad-item cliq" data-bol="${esc(d.numero || '')}" data-cid="${esc(d.cidade || '')}" data-logr="${esc(d.logradouro || '')}" data-bairro="${esc(d.bairro || '')}">
+            <div class="pm-cad-item cliq-pessoa" data-json="${encodeURIComponent(JSON.stringify(d))}">
                 <div class="pm-cad-item-top"><b>Nº ${esc(d.numero || '—')} <span class="pm-cad-papel ${_papelCls(d.papel)}">${esc(d.papel || '—')}</span></b><span>${esc(d.data || '')}</span></div>
                 <div class="pm-cad-item-tip">${esc(d.tipificacao || '')}</div>
                 <div class="pm-cad-item-meta">${esc([d.nome, d.cidade, d.bairro].filter(Boolean).join(' · '))}</div>
@@ -619,23 +620,45 @@
         const corpo = (linhasCampos ? '<div class="pm-ocor-sec">Ocorrência</div><div class="pm-ocor-grid">' + linhasCampos + '</div>' : '') + linhasEnv;
         return corpo || '<div class="pm-cad-vazio">Sem detalhes adicionais retornados pelo CAD.</div>';
     }
-    async function abrirOcorrenciaDetalhe(boletim, cidade, logradouro, bairro) {
+    // Ocorrência do ENDEREÇO → detalhe pelo HASH da busca (sem refazer busca).
+    async function abrirDetalheOcorHash(boletim, hash, scs, sci) {
         const m = garantirModalOcor();
         document.getElementById('pm-ocor-tit').textContent = 'Ocorrência nº ' + (boletim || '');
-        document.getElementById('pm-ocor-body').innerHTML = '<div class="pm-cad-load"><i class="fa-solid fa-spinner fa-spin"></i> Buscando detalhes no CAD…</div>';
+        const body = document.getElementById('pm-ocor-body');
+        body.innerHTML = '<div class="pm-cad-load"><i class="fa-solid fa-spinner fa-spin"></i> Abrindo detalhes…</div>';
         m.classList.add('aberto');
+        if (!hash) { body.innerHTML = '<div class="pm-cad-vazio">Esta ocorrência não tem link de detalhe no CAD.</div>'; return; }
         try {
-            const r = await fetch(BACKEND + '/cad/ocorrencia-detalhe-boletim', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ boletim: boletim, cidade: cidade || '', logradouro: logradouro || '', bairro: bairro || '' }) });
-            if (r.status === 404) { document.getElementById('pm-ocor-body').innerHTML = '<div class="pm-cad-erro">Recurso disponível após atualizar o executável do Sistema P3.</div>'; return; }
+            const r = await fetch(BACKEND + '/cad/ocorrencia-detalhe-hash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hash: hash, scSession: scs || '', scInit: sci || '' }) });
+            if (r.status === 404) { body.innerHTML = '<div class="pm-cad-erro">Recurso disponível após atualizar o executável do Sistema P3.</div>'; return; }
             const j = await r.json();
-            document.getElementById('pm-ocor-body').innerHTML = j.ok ? renderDetalheOcor(j) : `<div class="pm-cad-erro">${esc(j.erro || 'Não foi possível abrir o detalhe.')}</div>`;
-        } catch (e) { document.getElementById('pm-ocor-body').innerHTML = `<div class="pm-cad-erro">Atualizador local indisponível (${esc(e.message)}).</div>`; }
+            body.innerHTML = j.ok ? renderDetalheOcor(j) : `<div class="pm-cad-erro">${esc(j.erro || 'Não foi possível abrir o detalhe.')}</div>`;
+        } catch (e) { body.innerHTML = `<div class="pm-cad-erro">Atualizador local indisponível (${esc(e.message)}).</div>`; }
+    }
+    // Ocorrência da PESSOA (grade Envolvidos) → expande os campos já carregados (sem fetch).
+    function abrirDetalhePessoaInline(d) {
+        const m = garantirModalOcor();
+        document.getElementById('pm-ocor-tit').textContent = (d.nome || 'Envolvido') + (d.numero ? ' · Nº ' + d.numero : '');
+        const campos = {
+            'Papel': d.papel, 'CPF': d.cpf, 'Vulgo': d.vulgo, 'Mãe': d.mae,
+            'Nascimento': d.dataNascimento, 'Idade': d.idade, 'Sexo': d.sexo, 'Óbito': d.obito,
+            'RG': d.rg, 'Telefone': d.telefone, 'Situação': d.situacao,
+            'Ocorrência (Nº)': d.numero, 'Data': d.data, 'Tipificação': d.tipificacao,
+            'Cidade': d.cidade, 'Bairro': d.bairro, 'Logradouro': d.logradouro, 'Unidade': d.unidade,
+        };
+        const linhas = Object.keys(campos).filter(k => campos[k] && String(campos[k]).trim())
+            .map(k => `<div class="pm-ocor-kv"><b>${esc(k)}</b><span>${esc(String(campos[k]))}</span></div>`).join('');
+        document.getElementById('pm-ocor-body').innerHTML = '<div class="pm-ocor-sec">Envolvido na ocorrência</div><div class="pm-ocor-grid">' + (linhas || '<div class="pm-cad-vazio">Sem dados.</div>') + '</div>';
+        m.classList.add('aberto');
     }
     if (!window.__pmCadDetWired) {
         window.__pmCadDetWired = true;
         document.addEventListener('click', e => {
-            const it = e.target.closest && e.target.closest('.pm-cad-item.cliq[data-bol]');
-            if (it && it.dataset.bol) abrirOcorrenciaDetalhe(it.dataset.bol, it.dataset.cid, it.dataset.logr, it.dataset.bairro);
+            if (!e.target.closest) return;
+            const oc = e.target.closest('.pm-cad-item.cliq-ocor');
+            if (oc) { abrirDetalheOcorHash(oc.dataset.bol, oc.dataset.hash, oc.dataset.scs, oc.dataset.sci); return; }
+            const pe = e.target.closest('.pm-cad-item.cliq-pessoa[data-json]');
+            if (pe) { try { abrirDetalhePessoaInline(JSON.parse(decodeURIComponent(pe.dataset.json))); } catch (x) {} }
         });
     }
 
