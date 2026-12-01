@@ -448,8 +448,8 @@
     }
     function renderOcorrenciasCad(lista) {
         if (!lista || !lista.length) return '<div class="pm-cad-vazio">Nenhuma ocorrência encontrada nesse endereço (ou o endereço não casou — tente ajustar/encurtar o logradouro).</div>';
-        return `<div class="pm-cad-cont">${lista.length} ocorrência(s)</div><div class="pm-cad-lista">` + lista.map(o => `
-            <div class="pm-cad-item">
+        return `<div class="pm-cad-cont">${lista.length} ocorrência(s) · <i>clique para ver detalhes</i></div><div class="pm-cad-lista">` + lista.map(o => `
+            <div class="pm-cad-item cliq" data-bol="${esc(o.numero || '')}" data-cid="${esc(o.cidade || '')}" data-logr="${esc(o.logradouro || '')}" data-bairro="${esc(o.bairro || '')}">
                 <div class="pm-cad-item-top"><b>Nº ${esc(o.numero || '—')}</b><span>${esc(o.dataHora || '')}</span></div>
                 <div class="pm-cad-item-tip">${esc(o.tipificacao || o.evento || '—')}</div>
                 <div class="pm-cad-item-meta">${esc([o.endereco, o.situacao, o.unidade].filter(Boolean).join(' · '))}</div>
@@ -544,9 +544,9 @@
     function renderEnvolvimentos(lista) {
         if (!lista || !lista.length) return '<div class="pm-cad-vazio">Nenhuma ocorrência encontrada para esse nome/vulgo no CAD.</div>';
         const p0 = lista[0];
-        const cab = `<div class="pm-cad-cont">${lista.length} ocorrência(s)${p0.cpf ? ' · CPF ' + esc(p0.cpf) : ''}${p0.vulgo ? ' · vulgo ' + esc(p0.vulgo) : ''}</div>`;
+        const cab = `<div class="pm-cad-cont">${lista.length} ocorrência(s)${p0.cpf ? ' · CPF ' + esc(p0.cpf) : ''}${p0.vulgo ? ' · vulgo ' + esc(p0.vulgo) : ''} · <i>clique para ver detalhes</i></div>`;
         return cab + '<div class="pm-cad-lista">' + lista.map(d => `
-            <div class="pm-cad-item">
+            <div class="pm-cad-item cliq" data-bol="${esc(d.numero || '')}" data-cid="${esc(d.cidade || '')}" data-logr="${esc(d.logradouro || '')}" data-bairro="${esc(d.bairro || '')}">
                 <div class="pm-cad-item-top"><b>Nº ${esc(d.numero || '—')} <span class="pm-cad-papel ${_papelCls(d.papel)}">${esc(d.papel || '—')}</span></b><span>${esc(d.data || '')}</span></div>
                 <div class="pm-cad-item-tip">${esc(d.tipificacao || '')}</div>
                 <div class="pm-cad-item-meta">${esc([d.nome, d.cidade, d.bairro].filter(Boolean).join(' · '))}</div>
@@ -590,6 +590,53 @@
         }
         txt.textContent = `✓ Cruzamento concluído (${tarefas.length} consulta(s) ao CAD).`;
         setTimeout(() => { try { prog.style.display = 'none'; } catch (e) {} }, 3000);
+    }
+
+    // ── Detalhe da ocorrência ao CLICAR (campos + envolvidos com papéis),
+    //    como na Consulta Integrada — vale p/ ocorrências do endereço e da pessoa.
+    function garantirModalOcor() {
+        let m = document.getElementById('pm-ocor-modal');
+        if (m) return m;
+        m = document.createElement('div');
+        m.id = 'pm-ocor-modal'; m.className = 'pm-ocor-modal';
+        m.innerHTML = `<div class="pm-ocor-caixa">
+            <div class="pm-ocor-topo"><b id="pm-ocor-tit">Ocorrência</b><button class="p2-btn" id="pm-ocor-x">✕ Fechar</button></div>
+            <div class="pm-ocor-body" id="pm-ocor-body"></div></div>`;
+        document.body.appendChild(m);
+        m.addEventListener('click', e => { if (e.target === m) m.classList.remove('aberto'); });
+        m.querySelector('#pm-ocor-x').onclick = () => m.classList.remove('aberto');
+        return m;
+    }
+    function renderDetalheOcor(det) {
+        const campos = det.campos || {};
+        const env = det.envolvidos || [];
+        const linhasCampos = Object.keys(campos).filter(k => campos[k] && String(campos[k]).trim() && !/^(_|id)/i.test(k))
+            .map(k => `<div class="pm-ocor-kv"><b>${esc(k)}</b><span>${esc(String(campos[k]))}</span></div>`).join('');
+        const linhasEnv = env.length ? ('<div class="pm-ocor-sec">Envolvidos (' + env.length + ')</div><div class="pm-cad-lista">' + env.map(p => {
+            const papel = p.Envolvimento || p.envolvimento || '';
+            return `<div class="pm-cad-item"><div class="pm-cad-item-top"><b>${esc(p.Nome || p.nome || '—')} <span class="pm-cad-papel ${_papelCls(papel)}">${esc(papel || '—')}</span></b><span>${esc(p.CPF || p.cpf || '')}</span></div></div>`;
+        }).join('') + '</div>') : '';
+        const corpo = (linhasCampos ? '<div class="pm-ocor-sec">Ocorrência</div><div class="pm-ocor-grid">' + linhasCampos + '</div>' : '') + linhasEnv;
+        return corpo || '<div class="pm-cad-vazio">Sem detalhes adicionais retornados pelo CAD.</div>';
+    }
+    async function abrirOcorrenciaDetalhe(boletim, cidade, logradouro, bairro) {
+        const m = garantirModalOcor();
+        document.getElementById('pm-ocor-tit').textContent = 'Ocorrência nº ' + (boletim || '');
+        document.getElementById('pm-ocor-body').innerHTML = '<div class="pm-cad-load"><i class="fa-solid fa-spinner fa-spin"></i> Buscando detalhes no CAD…</div>';
+        m.classList.add('aberto');
+        try {
+            const r = await fetch(BACKEND + '/cad/ocorrencia-detalhe-boletim', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ boletim: boletim, cidade: cidade || '', logradouro: logradouro || '', bairro: bairro || '' }) });
+            if (r.status === 404) { document.getElementById('pm-ocor-body').innerHTML = '<div class="pm-cad-erro">Recurso disponível após atualizar o executável do Sistema P3.</div>'; return; }
+            const j = await r.json();
+            document.getElementById('pm-ocor-body').innerHTML = j.ok ? renderDetalheOcor(j) : `<div class="pm-cad-erro">${esc(j.erro || 'Não foi possível abrir o detalhe.')}</div>`;
+        } catch (e) { document.getElementById('pm-ocor-body').innerHTML = `<div class="pm-cad-erro">Atualizador local indisponível (${esc(e.message)}).</div>`; }
+    }
+    if (!window.__pmCadDetWired) {
+        window.__pmCadDetWired = true;
+        document.addEventListener('click', e => {
+            const it = e.target.closest && e.target.closest('.pm-cad-item.cliq[data-bol]');
+            if (it && it.dataset.bol) abrirOcorrenciaDetalhe(it.dataset.bol, it.dataset.cid, it.dataset.logr, it.dataset.bairro);
+        });
     }
 
     function abrirDetalhe(id) {
