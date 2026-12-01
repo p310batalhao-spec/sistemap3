@@ -1550,6 +1550,43 @@
         return resumo + fonteHtml + '<div class="previsao-ranking">' + itens + '</div>';
     }
 
+    // ── Análise preditiva RÁPIDA por IA (substitui o "Panorama" formulaico) ──
+    // O texto .previsao-resumo-geral era montado por regra fixa (vinha sempre
+    // igual). Aqui mandamos os dados preditivos (categoria, total, dia/hora de
+    // pico, top locais com probabilidade) pra IA do Xerife (backend do exe,
+    // Gemini embutido de fallback) e trocamos por uma leitura OBJETIVA. Se o
+    // backend não responder (versão web, sem exe), mantém o texto formulaico.
+    async function gerarResumoPreditivoIA_(r, nomeCategoria, resumoEl) {
+        if (!resumoEl || !r || r.vazio || !r.todos || !r.todos.length) return;
+        const top = (r.ranking || []).slice(0, 5).map(function (g) {
+            const gd = modaIndice(g.dias), gh = modaIndice(g.horas);
+            return {
+                local: g.cidade + '/' + g.bairro, total: g.total,
+                prob7d: g.probabilidadeML != null ? Math.round(g.probabilidadeML * 100) + '%' : null,
+                dia: gd !== null ? DIAS_SEMANA_FULL[gd] : null, hora: gh !== null ? gh + 'h' : null,
+            };
+        });
+        const dados = {
+            categoria: nomeCategoria, totalOcorrencias: r.todos.length,
+            diaPico: r.dPico != null ? DIAS_SEMANA_FULL[r.dPico] : null,
+            horaPico: r.hPico != null ? r.hPico + 'h' : null,
+            metodo: r.usaML ? 'machine learning (probabilidade 7 dias)' : 'contagem histórica',
+            topLocais: top,
+        };
+        const sistema = 'Você é analista de inteligência da Polícia Militar. Escreva uma ANÁLISE PREDITIVA RÁPIDA e OBJETIVA em português (NO MÁXIMO 3 frases curtas), apontando: ONDE concentrar o patrulhamento (cidades/bairros de maior risco), QUANDO (dia da semana e horário de pico) e UMA recomendação operacional direta. Seja direto e específico; use só os números fornecidos, não invente dados nem repita rótulos.';
+        try {
+            const resp = await fetch('http://127.0.0.1:5057/xerife/ia/chat', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ mensagens: [{ role: 'system', content: sistema }, { role: 'user', content: 'DADOS PREDITIVOS (JSON): ' + JSON.stringify(dados) }] }),
+            });
+            if (!resp.ok) return;
+            const j = await resp.json();
+            if (j && j.ok && j.resposta && resumoEl.isConnected) {
+                resumoEl.innerHTML = '🧠 <strong>Análise preditiva (IA):</strong> ' + escapeHtml(String(j.resposta).trim()).replace(/\n+/g, ' ');
+            }
+        } catch (e) { /* mantém o Panorama formulaico */ }
+    }
+
     function renderPrevisaoOndeQuando(arrCVP, arrCVLI, arrMVI) {
         atualizarBotoesCategoriaRisco_();
         const box = document.getElementById('previsao-onde-quando');
@@ -1558,6 +1595,7 @@
         const r = computarPrevisaoOndeQuando_(arrCVP, arrCVLI, arrMVI, cat);
         const notaFiltroCruzado = !!(window._cadCross.tip || window._cadCross.dia !== null || window._cadCross.hora !== null || window._cadCross.cidade);
         box.innerHTML = renderizarBlocoOndeQuando_(r, nomeCategoria, { cidadeAtiva: window._cadCross.cidade, clicavel: true, notaFiltroCruzado: notaFiltroCruzado });
+        gerarResumoPreditivoIA_(r, nomeCategoria, box.querySelector('.previsao-resumo-geral')); // troca o Panorama formulaico por IA objetiva (só no app/exe)
         anexarClimaAoRanking_(box); // assíncrono, de propósito não bloqueia o render acima (ver comentário grande)
     }
 
