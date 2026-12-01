@@ -189,3 +189,5 @@
 .pm-cad-vinc:hover { background: var(--p2-accent); color: #fff; border-color: transparent; }
 .pm-cad-vinc.on { background: rgba(43,227,166,.16); color: #2be3a6; border-color: rgba(43,227,166,.4); cursor: default; }
 .pm-cad-vinc:disabled { cursor: default; opacity: .9; }
+.pm-det-desvinc { background: none; border: 1px solid var(--p2-line2); color: var(--p2-txt-dim2); border-radius: 7px; padding: 2px 9px; font-size: .74rem; cursor: pointer; }
+.pm-det-desvinc:hover { border-color: #e05252; color: #ff9a9a; }

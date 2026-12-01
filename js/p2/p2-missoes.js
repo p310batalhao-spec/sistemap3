@@ -685,6 +685,35 @@
         }
     }
 
+    // Mostra os vínculos já salvos de uma denúncia (no detalhe) + remover.
+    function _vincRowHtml(v) {
+        const dd = v.dados || {};
+        const meta = v.tipo === 'ocorrencia'
+            ? [dd.data, dd.tipificacao, dd.endereco, dd.situacao].filter(Boolean).join(' · ')
+            : [v.papel, dd.cpf ? 'CPF ' + dd.cpf : '', dd.mae ? 'Mãe ' + dd.mae : ''].filter(Boolean).join(' · ');
+        const ic = v.tipo === 'ocorrencia' ? '📄' : '👤';
+        return `<div class="pm-cad-item"><div class="pm-cad-item-top"><b>${ic} ${esc(v.rotulo || '—')}</b>
+            <button class="pm-det-desvinc" data-desvinc="${esc(v.id)}" title="Remover vínculo">✕</button></div>
+            ${meta ? `<div class="pm-cad-item-meta">${esc(meta)}</div>` : ''}</div>`;
+    }
+    async function carregarVinculosDenuncia(id) {
+        const box = document.getElementById('pm-det-vinc'); if (!box) return;
+        box.innerHTML = '<div class="pm-cad-tit"><i class="fa-solid fa-link"></i> Vínculos</div><div class="pm-cad-load">carregando…</div>';
+        try {
+            const vs = await sb.get('tb_denuncia_vinculos', 'select=*&denuncia_id=eq.' + id + '&order=criado_em.desc');
+            const pe = (vs || []).filter(v => v.tipo === 'pessoa'), oc = (vs || []).filter(v => v.tipo === 'ocorrencia');
+            box.innerHTML = `<div class="pm-cad-tit"><i class="fa-solid fa-link"></i> Vínculos${vs && vs.length ? ' (' + vs.length + ')' : ''}</div>`
+                + (!vs || !vs.length ? '<div class="pm-cad-vazio">Nada vinculado a esta denúncia ainda. Use "🔗 Vincular" nas buscas abaixo.</div>' : '')
+                + (pe.length ? '<div class="pm-cad-sec"><b>Pessoas</b></div><div class="pm-cad-lista">' + pe.map(_vincRowHtml).join('') + '</div>' : '')
+                + (oc.length ? '<div class="pm-cad-sec"><b>Ocorrências</b></div><div class="pm-cad-lista">' + oc.map(_vincRowHtml).join('') + '</div>' : '');
+            box.querySelectorAll('[data-desvinc]').forEach(b => b.onclick = async () => {
+                if (!confirm('Remover este vínculo?')) return;
+                try { await sb.del('tb_denuncia_vinculos', 'id=eq.' + b.dataset.desvinc); carregarVinculosDenuncia(id); }
+                catch (e) { alert('Não removeu: ' + (e.message || e)); }
+            });
+        } catch (e) { box.innerHTML = `<div class="pm-cad-erro">Não foi possível carregar os vínculos (${esc(e.message || e)}).</div>`; }
+    }
+
     if (!window.__pmCadDetWired) {
         window.__pmCadDetWired = true;
         document.addEventListener('click', e => {
@@ -711,9 +740,11 @@
             lin('Equipe', esc(d.equipe ? d.equipe.nome : 'Sem equipe')) +
             lin('Resumo / Local', sanitizeRich(d.resumo_breve), true) +
             lin('Histórico', sanitizeRich(d.narrativa), true) +
+            '<div id="pm-det-vinc" class="pm-cad"></div>' +
             painelCadHtml(d);
         document.getElementById('pm-cad-btn-end').onclick = buscarOcorrenciasEnderecoCad;
         document.getElementById('pm-cad-btn-nome').onclick = buscarPessoaNomeCad;
+        carregarVinculosDenuncia(id);
         document.getElementById('pm-det-acoes').innerHTML =
             (d.arquivo_path ? '<button class="p2-btn" id="pm-abrir-pdf">📄 Abrir PDF</button>' : '') +
             '<button class="p2-btn" id="pm-imprimir">🖨️ Imprimir disque</button>' +
