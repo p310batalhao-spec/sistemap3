@@ -554,15 +554,17 @@
     const _papelCls = p => { const t = normBusca(p || ''); if (/\bAUTOR\b|SUSPEITO|CONDUTOR/.test(t)) return 'autor'; if (/VITIMA/.test(t)) return 'vitima'; if (/TESTEMUNHA/.test(t)) return 'test'; return 'outro'; };
     function renderEnvolvimentos(lista, ctx) {
         if (!lista || !lista.length) return '<div class="pm-cad-vazio">Nenhuma ocorrência encontrada para esse nome/vulgo no CAD.</div>';
-        const p0 = lista[0];
-        const vincP = { tipo: 'pessoa', referencia: String(p0.cpf || p0.nome || ''), rotulo: p0.nome || '', papel: p0.papel || '', dados: { cpf: p0.cpf, vulgo: p0.vulgo, mae: p0.mae, nascimento: p0.dataNascimento } };
-        const cab = `<div class="pm-cad-cont">${lista.length} ocorrência(s)${p0.cpf ? ' · CPF ' + esc(p0.cpf) : ''}${p0.vulgo ? ' · vulgo ' + esc(p0.vulgo) : ''} · <i>clique p/ detalhes</i>${ctx ? ` <button class="pm-cad-vinc" data-ctx="${esc(ctx)}" data-vinc="${encodeURIComponent(JSON.stringify(vincP))}">🔗 Vincular ${esc(p0.nome || 'pessoa')} à denúncia</button>` : ''}</div>`;
-        return cab + '<div class="pm-cad-lista">' + lista.map(d => `
-            <div class="pm-cad-item cliq-pessoa" data-json="${encodeURIComponent(JSON.stringify(d))}">
-                <div class="pm-cad-item-top"><b>Nº ${esc(d.numero || '—')} <span class="pm-cad-papel ${_papelCls(d.papel)}">${esc(d.papel || '—')}</span></b><span>${esc(d.data || '')}</span></div>
-                <div class="pm-cad-item-tip">${esc(d.tipificacao || '')}</div>
-                <div class="pm-cad-item-meta">${esc([d.nome, d.cidade, d.bairro].filter(Boolean).join(' · '))}</div>
-            </div>`).join('') + '</div>';
+        const cab = `<div class="pm-cad-cont">${lista.length} ocorrência(s) · <i>clique na linha p/ detalhes</i></div>`;
+        return cab + '<div class="pm-cad-lista">' + lista.map(d => {
+            // Cada linha é uma PESSOA/ocorrência; o vínculo é da pessoa DAQUELA linha.
+            const vinc = { tipo: 'pessoa', referencia: String(d.cpf || d.nome || ''), rotulo: d.nome || '', papel: d.papel || '', dados: { cpf: d.cpf, vulgo: d.vulgo, mae: d.mae, nascimento: d.dataNascimento, ocorrencia: d.numero } };
+            return `<div class="pm-cad-item cliq-pessoa" data-json="${encodeURIComponent(JSON.stringify(d))}">
+                <div class="pm-cad-item-top"><b>${esc(d.nome || '—')} <span class="pm-cad-papel ${_papelCls(d.papel)}">${esc(d.papel || '—')}</span></b><span>${esc(d.data || '')}</span></div>
+                <div class="pm-cad-item-tip">Nº ${esc(d.numero || '—')} · ${esc(d.tipificacao || '')}</div>
+                <div class="pm-cad-item-meta">${esc([d.cpf ? 'CPF ' + d.cpf : '', d.cidade, d.bairro].filter(Boolean).join(' · '))}</div>
+                ${ctx ? `<div class="pm-cad-item-acoes"><button class="pm-cad-vinc" data-ctx="${esc(ctx)}" data-vinc="${encodeURIComponent(JSON.stringify(vinc))}">🔗 Vincular pessoa à denúncia</button></div>` : ''}
+            </div>`;
+        }).join('') + '</div>';
     }
     async function buscarNomeLote(i) {
         const dest = document.getElementById('cadresn-' + i);
