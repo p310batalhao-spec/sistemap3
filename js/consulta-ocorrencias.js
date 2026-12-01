@@ -73,7 +73,7 @@
                     <span class="co-item-data">${esc(o.dataHora || '')}</span>
                 </div>
                 <div class="co-item-meta">${esc([o.endereco, o.situacao, o.unidade].filter(Boolean).join(' · '))}</div>
-                <div class="co-det" id="co-det-${i}" data-hash="${esc(o.hash || '')}" data-bol="${esc(o.numero || '')}"></div>
+                <div class="co-det" id="co-det-${i}" data-hash="${esc(o.hash || '')}" data-hashr="${esc(o.hashResumido || '')}" data-bol="${esc(o.numero || '')}"></div>
             </div>`).join('');
         document.querySelectorAll('[data-exp]').forEach(el => el.onclick = () => expandir(el.dataset.exp));
     }
@@ -109,32 +109,36 @@
         if (box.classList.contains('aberto')) { box.classList.remove('aberto'); return; }
         box.classList.add('aberto');
         if (box.dataset.carregado) return;
-        const hash = box.dataset.hash, bol = box.dataset.bol;
+        const hash = box.dataset.hash, hashr = box.dataset.hashr, bol = box.dataset.bol;
         box.innerHTML = '<div class="co-load">Abrindo detalhes…</div>';
         try {
             const r = await fetch(BACKEND + '/cad/ocorrencia-detalhe-hash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hash: hash, scSession: SC.scSession, scInit: SC.scInit }) });
             const j = await r.json();
             if (!j.ok) { box.innerHTML = '<div class="co-vazio" style="color:var(--p3-danger)">' + esc(j.erro || 'Não foi possível abrir o detalhe.') + '</div>'; return; }
-            box.innerHTML = montarDetalhe(j, hash, bol);
+            box.innerHTML = montarDetalhe(j, hash, hashr, bol);
             box.dataset.carregado = '1';
-            const pb = box.querySelector('.co-print'); if (pb) pb.onclick = () => imprimirBoletim(pb, hash);
+            const pc = box.querySelector('.co-print[data-modo="completo"]'); if (pc) pc.onclick = () => imprimirBoletim(pc, hash, 'completo');
+            const pr = box.querySelector('.co-print[data-modo="resumido"]'); if (pr) pr.onclick = () => imprimirBoletim(pr, hashr, 'resumido');
         } catch (e) { box.innerHTML = '<div class="co-vazio" style="color:var(--p3-danger)">Atualizador local indisponível (' + esc(e.message) + ').</div>'; }
     }
-    function montarDetalhe(j, hash, bol) {
+    function montarDetalhe(j, hash, hashr, bol) {
         const campos = j.campos || {}, env = j.envolvidos || [];
         const linhas = Object.keys(campos).filter(k => campos[k] && String(campos[k]).trim() && !/^(_|id)/i.test(k))
             .map(k => `<div class="co-kv"><b>${esc(k)}</b>${esc(String(campos[k]))}</div>`).join('');
         const envHtml = env.length ? '<div class="co-sec">Envolvidos</div><div class="co-env">' + env.map(p =>
             `<div class="co-env-item"><b>${esc(p.Nome || p.nome || '—')}</b> <span class="co-papel">${esc(p.Envolvimento || p.envolvimento || '—')}</span>${(p.CPF || p.cpf) ? ' · CPF ' + esc(p.CPF || p.cpf) : ''}</div>`).join('') + '</div>' : '';
-        return `<div class="co-det-acoes"><button class="co-print">🖨 Imprimir boletim (padrão CAD)</button></div>`
+        return `<div class="co-det-acoes"><button class="co-print" data-modo="completo">🖨 Boletim completo</button>`
+            + (hashr ? `<button class="co-print" data-modo="resumido" style="background:var(--p3-surface);color:var(--p3-blue-700)">🖨 Boletim resumido</button>` : '')
+            + `</div>`
             + (linhas ? '<div class="co-sec">Ocorrência Nº ' + esc(bol) + '</div><div class="co-grid">' + linhas + '</div>' : '')
             + envHtml;
     }
 
-    async function imprimirBoletim(btn, hash) {
-        btn.disabled = true; const txt = btn.textContent; btn.textContent = '⏳ Gerando boletim…';
+    async function imprimirBoletim(btn, hash, modo) {
+        if (!hash) { alert('Esta ocorrência não tem o boletim ' + (modo || '') + ' disponível.'); return; }
+        btn.disabled = true; const txt = btn.textContent; btn.textContent = '⏳ Gerando…';
         try {
-            const r = await fetch(BACKEND + '/cad/boletim-html', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hash: hash, scSession: SC.scSession, scInit: SC.scInit }) });
+            const r = await fetch(BACKEND + '/cad/boletim-html', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hash: hash, modo: modo || 'completo', scSession: SC.scSession, scInit: SC.scInit }) });
             const j = await r.json();
             if (!j.ok || !j.html) { alert(j.erro || 'Não foi possível gerar o boletim.'); return; }
             const ifr = $('co-print-frame');
