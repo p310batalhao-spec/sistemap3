@@ -255,9 +255,37 @@
                         '</div>';
                 }).join('') +
                     '<div id="resumo-preditivo-rodape">Modelo automático (regressão logística leve) — apoio ao planejamento, não decisão isolada.</div>';
+                gerarAnalisePreditivaIA(resultado); // leitura OBJETIVA por IA (Xerife/Gemini) — só no app/exe
             } catch (e) {
                 conteudo.innerHTML = '<div id="resumo-preditivo-vazio">Erro ao calcular o resumo preditivo: ' + e.message + '</div>';
             }
+        }
+
+        // Troca o rodapé formulaico por uma ANÁLISE OBJETIVA gerada por IA a
+        // partir do ranking de risco. Usa o backend local do exe (/xerife/ia/chat,
+        // Gemini embutido de fallback). Na web/sem backend, mantém o rodapé padrão.
+        async function gerarAnalisePreditivaIA(resultado) {
+            const rodape = document.getElementById('resumo-preditivo-rodape');
+            if (!rodape || !resultado || !resultado.ranking || !resultado.ranking.length) return;
+            const dados = {
+                janelaDias: resultado.janelaDias,
+                locais: resultado.ranking.slice(0, 6).map(function (it) {
+                    return { local: (it.cidade || 'N/D') + '/' + (it.bairro || 'N/D'), risco: Math.round(it.probabilidade * 100) + '%' };
+                })
+            };
+            const sistema = 'Você é analista de inteligência da Polícia Militar. Em NO MÁXIMO 2 frases curtas e OBJETIVAS, em português, diga ONDE concentrar o patrulhamento preventivo (os bairros de maior risco de CVLI/MVI) e UMA recomendação operacional direta. Use só os dados fornecidos; não invente números nem repita rótulos.';
+            try {
+                const resp = await fetch('http://127.0.0.1:5057/xerife/ia/chat', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ mensagens: [{ role: 'system', content: sistema }, { role: 'user', content: 'DADOS DE RISCO POR LOCAL (JSON): ' + JSON.stringify(dados) }] })
+                });
+                if (!resp.ok) return;
+                const j = await resp.json();
+                if (j && j.ok && j.resposta && rodape.isConnected) {
+                    const txt = String(j.resposta).trim().replace(/[<>]/g, '').replace(/\n+/g, ' ');
+                    rodape.innerHTML = '🧠 <strong>Análise (IA):</strong> ' + txt;
+                }
+            } catch (e) { /* mantém o rodapé padrão */ }
         }
 
         aguardarP3Notificacoes(40); // até 40 x 200ms = 8s
