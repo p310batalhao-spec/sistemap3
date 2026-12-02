@@ -123,6 +123,36 @@
                 return resp.json();
             }
 
+            // ── PMAL (central.pm.al.gov.br) — TCOs / Geração de Capa ──
+            async function pmalStatus() {
+                const resp = await fetch(`${URL_BASE}/pmal/status`);
+                if (resp.status === 404) return { ok: false, indisponivel: true };
+                return resp.json();
+            }
+            async function pmalConfigurar(login, senha) {
+                const resp = await fetch(`${URL_BASE}/pmal/configurar`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ login: login, senha: senha }),
+                });
+                if (resp.status === 404) return { ok: false, erro: 'Atualize o executável do Sistema P3.' };
+                return resp.json();
+            }
+            async function pmalTcos(opm) {
+                const resp = await fetch(`${URL_BASE}/pmal/tcos?opm=${encodeURIComponent(opm || '17')}`);
+                if (resp.status === 404) return { ok: false, erro: 'Atualize o executável do Sistema P3.' };
+                return resp.json();
+            }
+            async function pmalTcoVisao(id, opm) {
+                const resp = await fetch(`${URL_BASE}/pmal/tco-visao?id=${encodeURIComponent(id)}&opm=${encodeURIComponent(opm || '17')}`);
+                if (resp.status === 404) return { ok: false, erro: 'Atualize o executável do Sistema P3.' };
+                return resp.json();
+            }
+            async function pmalBuscaPessoa(term) {
+                const resp = await fetch(`${URL_BASE}/pmal/busca-pessoa?term=${encodeURIComponent(term)}`);
+                if (resp.status === 404) return { ok: false, erro: 'Atualize o executável do Sistema P3.' };
+                return resp.json();
+            }
+
             // Consulta Integrada de Pessoas (page/consulta-pessoa.html) — ver
             // rota /pessoa/consultar em tools/atualizador-local/app.py.
             // Streaming NDJSON (mesmo padrão de atualizarMovimentacoes acima) —
@@ -578,6 +608,11 @@
                 buscarFotoAlcatraz: buscarFotoAlcatraz,
                 statusCad: statusCad,
                 configurarCad: configurarCad,
+                pmalStatus: pmalStatus,
+                pmalConfigurar: pmalConfigurar,
+                pmalTcos: pmalTcos,
+                pmalTcoVisao: pmalTcoVisao,
+                pmalBuscaPessoa: pmalBuscaPessoa,
                 consultarPessoaStream: consultarPessoaStream,
                 ocorrenciaDetalhe: ocorrenciaDetalhe,
                 buscarPessoaPorNome: buscarPessoaPorNome,

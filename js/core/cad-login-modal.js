@@ -80,7 +80,7 @@
         div.innerHTML = `
             <div class="clm-box">
                 <div class="clm-head">
-                    🔑 Login CAD SEDS/AL e Quimera
+                    🔑 Login CAD SEDS/AL, Quimera e PMAL
                     <button type="button" id="clm-btn-fechar-x" title="Fechar">✕</button>
                 </div>
                 <div class="clm-body">
@@ -122,6 +122,17 @@
                     <label>Código de 6 dígitos:</label>
                     <input type="text" id="clm-token-quimera" class="clm-token-field" placeholder="000000" inputmode="numeric" maxlength="6">
 
+                    <div class="clm-secao-titulo">PMAL — Central (TCO / Capa)</div>
+                    <div class="clm-instrucao">
+                        Acesso ao <strong>central.pm.al.gov.br</strong> (usado na página "Geração de Capa de TCO").
+                        Login e senha <strong>próprios do PMAL</strong> — podem ser diferentes do CAD. Deixe a senha em
+                        branco para não mexer na que já está salva.
+                    </div>
+                    <label>CPF de acesso ao PMAL (só números):</label>
+                    <input type="text" id="clm-pmal-login" placeholder="somente números" inputmode="numeric">
+                    <label>Senha do PMAL:</label>
+                    <input type="password" id="clm-pmal-senha" placeholder="Senha do sistema PMAL" autocomplete="off">
+
                     <div id="clm-msg"></div>
                 </div>
                 <div class="clm-foot">
@@ -133,6 +144,7 @@
         document.body.appendChild(div);
 
         document.getElementById('clm-login').addEventListener('input', function () { this.value = this.value.replace(/\D/g, ''); });
+        document.getElementById('clm-pmal-login').addEventListener('input', function () { this.value = this.value.replace(/\D/g, ''); });
         document.getElementById('clm-token-cad').addEventListener('input', function () { this.value = this.value.toUpperCase(); });
         document.getElementById('clm-token-quimera').addEventListener('input', function () { this.value = this.value.replace(/\D/g, ''); });
         document.getElementById('clm-btn-fechar-x').addEventListener('click', fechar);
@@ -184,6 +196,12 @@
                         autoMsg.textContent = `Status: CAD ${c.valido ? '✅ válido' : '⛔ vencido'} · Quimera ${q.valido ? `✅ (~${q.expiraEmMin}min)` : '⛔ vencido'}`;
                     }
                 } catch (e) { /* rota indisponível — segue com o manual */ }
+                // PMAL — prefill do CPF já salvo (se houver).
+                try {
+                    const stPmal = await P3AtualizadorLocal.pmalStatus();
+                    if (stPmal && stPmal.login) document.getElementById('clm-pmal-login').value = stPmal.login;
+                    if (stPmal) msgEl.textContent += ' · PMAL: ' + (stPmal.configurado ? '✅ configurado' : '➖ não configurado');
+                } catch (e) { /* rota indisponível (exe antigo) */ }
             } else {
                 msgEl.textContent = 'Servidor local não está respondendo — o login ainda pode ser salvo no Apps Script.';
             }
@@ -203,8 +221,39 @@
         const tokenCad = document.getElementById('clm-token-cad').value.trim();
         const tokenQuimera = document.getElementById('clm-token-quimera').value.trim();
         const senhaQuimera = document.getElementById('clm-senha-quimera').value;
+        const pmalLogin = document.getElementById('clm-pmal-login').value.trim();
+        const pmalSenha = document.getElementById('clm-pmal-senha').value;
         const msgEl = document.getElementById('clm-msg');
         const btn = document.getElementById('clm-btn-salvar');
+
+        // PMAL — independente do CAD (só servidor local). Salva/testa se o
+        // CPF do PMAL foi preenchido.
+        let statusPmal = null;
+        if (pmalLogin) {
+            if (typeof P3AtualizadorLocal !== 'undefined' && await P3AtualizadorLocal.disponivel()) {
+                msgEl.style.color = 'var(--p3-text-muted,#7a7a72)';
+                msgEl.textContent = 'Salvando/testando acesso ao PMAL...';
+                try {
+                    const rp = await P3AtualizadorLocal.pmalConfigurar(pmalLogin, pmalSenha);
+                    statusPmal = { ok: !!rp.ok, msg: rp.ok ? 'login testado' : (rp.erro || 'falhou') };
+                } catch (e) { statusPmal = { ok: false, msg: 'erro de conexão — ' + e.message }; }
+            } else {
+                statusPmal = { ok: null, msg: 'servidor local não está rodando' };
+            }
+            document.getElementById('clm-pmal-senha').value = '';
+        }
+
+        // Se o usuário preencheu SÓ o PMAL (sem CAD), encerra aqui.
+        if (!login && !tokenCad) {
+            if (statusPmal) {
+                msgEl.style.color = statusPmal.ok ? '#1e6b34' : (statusPmal.ok === null ? '#b46400' : 'var(--p3-danger,#c0392b)');
+                msgEl.textContent = 'PMAL: ' + (statusPmal.ok ? '✅ salvo e testado' : (statusPmal.ok === null ? 'salvo (servidor local offline)' : '❌ ' + statusPmal.msg));
+            } else {
+                msgEl.style.color = 'var(--p3-danger,#c0392b)';
+                msgEl.textContent = 'Preencha os dados do CAD ou do PMAL.';
+            }
+            return;
+        }
 
         if (!login || login.length < 11) { msgEl.style.color = 'var(--p3-danger,#c0392b)'; msgEl.textContent = 'Informe o CPF de acesso ao CAD (11 dígitos).'; return; }
         if (!tokenCad) { msgEl.style.color = 'var(--p3-danger,#c0392b)'; msgEl.textContent = 'Informe o token de acesso ao CAD.'; return; }
@@ -291,6 +340,7 @@
         const iconeLocal = statusLocal.ok === true ? '✅' : (statusLocal.ok === false ? '❌' : '➖');
         const partes = [`Apps Script: ${iconeGas} ${statusGas.msg}`, `Servidor local: ${iconeLocal} ${statusLocal.msg}`];
         if (statusIdseg) partes.push(`Quimera: ${statusIdseg.ok ? '✅' : '❌'} ${statusIdseg.msg}`);
+        if (statusPmal) partes.push(`PMAL: ${statusPmal.ok ? '✅' : (statusPmal.ok === null ? '➖' : '❌')} ${statusPmal.msg}`);
         const tudoQueFoiTentadoFuncionou = algumFuncionou && (!statusIdseg || statusIdseg.ok);
         msgEl.style.color = tudoQueFoiTentadoFuncionou ? '#1e6b34' : (algumFuncionou ? '#b46400' : 'var(--p3-danger,#c0392b)');
         msgEl.textContent = partes.join(' · ');

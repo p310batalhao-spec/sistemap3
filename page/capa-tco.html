@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Geração de Capa de TCO — P3</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap">
+    <link rel="stylesheet" href="../css/theme.css">
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="shortcut icon" href="../img/favicon.ico" type="image/x-icon">
+    <style>
+        .ct-wrap { max-width: 1200px; margin: 0 auto; padding: 4px 2px 40px; min-width: 0; }
+        .pagecomplete > main { min-width: 0; max-width: 100%; overflow-x: hidden; }
+        .ct-head { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+        .ct-title { font: 800 1.3rem 'Inter', sans-serif; margin: 0; color: var(--p3-text); }
+        .ct-sub { color: var(--p3-text-muted); font-size: .84rem; margin: 2px 0 0; }
+        .ct-bar { display: flex; gap: 8px; align-items: center; background: var(--p3-surface); border: 1px solid var(--p3-border);
+            border-radius: 11px; padding: 9px 11px; margin-bottom: 12px; flex-wrap: wrap; box-shadow: var(--p3-shadow-md); }
+        .ct-search { flex: 1; min-width: 190px; display: flex; align-items: center; gap: 7px; background: var(--p3-bg);
+            border: 1px solid var(--p3-border); border-radius: 8px; padding: 7px 11px; }
+        .ct-search input { border: none; background: transparent; color: var(--p3-text); outline: none; width: 100%; font: 500 .84rem 'Inter', sans-serif; }
+        .ct-btn { border: none; border-radius: 8px; font: 700 .8rem 'Inter', sans-serif; cursor: pointer; padding: 8px 15px; display: inline-flex; align-items: center; gap: 6px; }
+        .ct-btn.primary { background: var(--p3-blue-700); color: #fff; }
+        .ct-btn.ghost { background: var(--p3-bg); color: var(--p3-text); border: 1px solid var(--p3-border); }
+        .ct-sp { flex: 1; }
+        .ct-status { font-size: .78rem; color: var(--p3-text-muted); }
+        .ct-grid { background: var(--p3-surface); border: 1px solid var(--p3-border); border-radius: 11px; overflow: hidden; box-shadow: var(--p3-shadow-md); }
+        .ct-scroll { overflow: auto; }
+        #tabela-tcos { width: 100%; border-collapse: collapse; font-size: .8rem; color: var(--p3-text); }
+        #tabela-tcos thead th { background: var(--p3-bg); color: var(--p3-text-muted); text-align: left; padding: 10px 11px;
+            font-weight: 700; font-size: .66rem; text-transform: uppercase; letter-spacing: .04em; border-bottom: 2px solid var(--p3-border); position: sticky; top: 0; white-space: nowrap; z-index: 1; }
+        #tabela-tcos tbody td { padding: 9px 11px; border-bottom: 1px solid var(--p3-border); vertical-align: middle; }
+        #tabela-tcos tbody tr:nth-child(even) { background: var(--p3-bg); }
+        #tabela-tcos tbody tr:hover { background: var(--p3-blue-100); }
+        .ct-badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-weight: 700; font-size: .7rem; background: var(--p3-blue-100); color: var(--p3-blue-700); white-space: nowrap; }
+        .ct-acoes { display: flex; gap: 5px; flex-wrap: wrap; }
+        .ct-mini { padding: 5px 10px; border-radius: 6px; font: 700 .72rem 'Inter', sans-serif; border: none; cursor: pointer; color: #fff; }
+        .ct-mini.ver { background: #34506b; }
+        .ct-mini.capa { background: var(--p3-blue-700); }
+        .ct-msg { font-size: .85rem; padding: 14px 4px; color: var(--p3-text-muted); }
+        .ct-msg.erro { color: var(--p3-danger); }
+
+        /* Modal visão TCO */
+        #ct-modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 9300; align-items: center; justify-content: center; padding: 18px; }
+        #ct-modal.aberto { display: flex; }
+        .ct-modal-box { background: var(--p3-surface); border-radius: 12px; width: 100%; max-width: 920px; max-height: 92vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 16px 48px rgba(0,0,0,.4); }
+        .ct-modal-head { background: var(--p3-blue-700); color: #fff; padding: 12px 16px; display: flex; align-items: center; gap: 10px; font-weight: 700; }
+        .ct-modal-head .fechar { margin-left: auto; background: none; border: none; color: rgba(255,255,255,.8); font-size: 1.3rem; cursor: pointer; }
+        .ct-modal-acoes { display: flex; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--p3-border); flex-wrap: wrap; }
+        .ct-visao { overflow: auto; padding: 16px; background: #fff; color: #111; }
+        .ct-visao img { max-width: 100%; }
+    </style>
+</head>
+
+<body>
+    <script src="../js/core/session.js"></script>
+    <script src="../js/core/header-nav.js" data-active="capa-tco"></script>
+    <script src="../js/core/atualizador-local.js"></script>
+    <script src="../js/core/cad-login-modal.js"></script>
+
+    <section class="pagecomplete">
+        <main>
+            <div class="ct-wrap">
+
+                <div class="ct-head">
+                    <div>
+                        <h1 class="ct-title">Geração de Capa de TCO</h1>
+                        <p class="ct-sub">TCOs da unidade (sistema PMAL). Clique em "Visão" para ver o TCO; "Gerar capa" monta o ofício de remessa.</p>
+                    </div>
+                </div>
+
+                <div class="ct-bar">
+                    <div class="ct-search"><span>🔍</span><input type="text" id="ct-filtro" placeholder="Filtrar por nº, cidade, status, logradouro..."></div>
+                    <span class="ct-status" id="ct-status"></span>
+                    <span class="ct-sp"></span>
+                    <button id="ct-btn-config" class="ct-btn ghost" title="Configurar acesso ao PMAL">🔑 Acesso PMAL</button>
+                    <button id="ct-btn-atualizar" class="ct-btn primary">🔄 Carregar TCOs</button>
+                </div>
+
+                <div class="ct-grid">
+                    <div class="ct-scroll">
+                        <table id="tabela-tcos">
+                            <thead>
+                                <tr>
+                                    <th>Ações</th><th>N° Ocorrência</th><th>Status</th><th>Data</th>
+                                    <th>Bairro</th><th>Cidade</th><th>Logradouro</th><th>Unidade</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="ct-msg" id="ct-msg">Clique em <b>Carregar TCOs</b> para buscar no PMAL.</div>
+
+            </div>
+        </main>
+    </section>
+
+    <!-- Modal visão TCO -->
+    <div id="ct-modal">
+        <div class="ct-modal-box">
+            <div class="ct-modal-head">
+                <span id="ct-modal-titulo">Visão do TCO</span>
+                <button type="button" class="fechar" id="ct-modal-fechar">✕</button>
+            </div>
+            <div class="ct-modal-acoes">
+                <button type="button" class="ct-btn primary" id="ct-modal-gerar">📄 Gerar capa</button>
+                <button type="button" class="ct-btn ghost" id="ct-modal-imprimir">🖨 Imprimir visão</button>
+            </div>
+            <div class="ct-visao" id="ct-visao"></div>
+        </div>
+    </div>
+
+    <iframe id="ct-print-frame" style="position:fixed;right:0;bottom:0;width:0;height:0;border:0" title="impressão"></iframe>
+
+    <script src="../js/capa-tco.js"></script>
+</body>
+
+</html>
