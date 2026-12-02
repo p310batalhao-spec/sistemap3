@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Meu Perfil — P3</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap">
+    <link rel="stylesheet" href="../css/theme.css">
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="shortcut icon" href="../img/favicon.ico" type="image/x-icon">
+    <style>
+        .mp-wrap { max-width: 720px; margin: 0 auto; padding: 4px 2px 50px; min-width: 0; }
+        .pagecomplete > main { min-width: 0; max-width: 100%; }
+        .mp-title { font: 800 1.3rem 'Inter', sans-serif; margin: 0; color: var(--p3-text); }
+        .mp-sub { color: var(--p3-text-muted); font-size: .85rem; margin: 2px 0 18px; }
+        .mp-card { background: var(--p3-surface); border: 1px solid var(--p3-border); border-radius: 13px; padding: 16px 18px; margin-bottom: 14px; box-shadow: var(--p3-shadow-md); }
+        .mp-card h3 { margin: 0 0 4px; font: 800 1rem 'Inter', sans-serif; color: var(--p3-text); }
+        .mp-card .d { color: var(--p3-text-muted); font-size: .8rem; margin: 0 0 12px; }
+        .mp-f { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+        .mp-f label { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--p3-text-muted); }
+        .mp-f input { padding: 10px 12px; border: 1px solid var(--p3-border); border-radius: 8px; background: var(--p3-bg); color: var(--p3-text); font: 500 .9rem 'Inter', sans-serif; }
+        .mp-f input:focus { outline: none; border-color: var(--p3-blue-700); }
+        .mp-f .hint { font-size: .68rem; color: var(--p3-text-muted); }
+        .mp-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+        .mp-badge { display: inline-block; font-size: .68rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; }
+        .mp-badge.ok { background: rgba(47,143,91,.15); color: var(--p3-success); }
+        .mp-badge.no { background: var(--p3-blue-100); color: var(--p3-text-muted); }
+        .mp-bar { position: sticky; bottom: 0; background: var(--p3-surface); border: 1px solid var(--p3-border); border-radius: 12px; padding: 12px 16px; display: flex; align-items: center; gap: 12px; box-shadow: var(--p3-shadow-lg); }
+        .mp-btn { border: none; border-radius: 9px; font: 700 .88rem 'Inter', sans-serif; cursor: pointer; padding: 11px 22px; background: var(--p3-blue-700); color: #fff; }
+        .mp-btn:disabled { opacity: .6; cursor: wait; }
+        #mp-msg { font-size: .84rem; flex: 1; }
+        @media (max-width: 560px) { .mp-grid2 { grid-template-columns: 1fr; } }
+    </style>
+</head>
+
+<body>
+    <script src="../js/core/session.js"></script>
+    <script src="../js/core/header-nav.js" data-active="meu-perfil"></script>
+    <script src="../js/core/atualizador-local.js"></script>
+
+    <section class="pagecomplete">
+        <main>
+            <div class="mp-wrap">
+                <h1 class="mp-title">Meu Perfil — acessos</h1>
+                <p class="mp-sub">Cadastre <b>uma vez</b> o login e a senha do CAD, Quimera e PMAL. Ficam salvos neste
+                    computador, <b>só para o seu usuário</b>, e o sistema loga automaticamente. Os <b>tokens do dia</b>
+                    (CAD e Quimera) continuam sendo colados no cadeado 🔑 de cada página.</p>
+
+                <div class="mp-card">
+                    <h3>CAD — SEDS/AL <span id="mp-st-cad" class="mp-badge no">—</span></h3>
+                    <p class="d">Consulta integrada, ocorrências, fotos. Login = seu CPF. A senha fica guardada; o token é do dia.</p>
+                    <div class="mp-grid2">
+                        <div class="mp-f"><label>CPF de acesso ao CAD</label><input type="text" id="pf-cad-login" inputmode="numeric" placeholder="somente números"></div>
+                        <div class="mp-f"><label>Senha do CAD</label><input type="password" id="pf-cad-senha" autocomplete="off" placeholder="deixe em branco p/ manter"></div>
+                    </div>
+                </div>
+
+                <div class="mp-card">
+                    <h3>Quimera — 2ª fonte de foto <span id="mp-st-quimera" class="mp-badge no">—</span></h3>
+                    <p class="d">Usa o <b>mesmo CPF do CAD</b>. Preencha a senha abaixo <b>só se for diferente</b> da senha do CAD.</p>
+                    <div class="mp-f"><label>Senha do Quimera (só se diferente do CAD)</label><input type="password" id="pf-quimera-senha" autocomplete="off" placeholder="deixe em branco p/ usar a senha do CAD"></div>
+                </div>
+
+                <div class="mp-card">
+                    <h3>PMAL — Central (TCO / Capa) <span id="mp-st-pmal" class="mp-badge no">—</span></h3>
+                    <p class="d">central.pm.al.gov.br. Login e senha próprios (podem ser diferentes do CAD). <b>Não precisa de token</b> — loga automático.</p>
+                    <div class="mp-grid2">
+                        <div class="mp-f"><label>CPF de acesso ao PMAL</label><input type="text" id="pf-pmal-login" inputmode="numeric" placeholder="somente números"></div>
+                        <div class="mp-f"><label>Senha do PMAL</label><input type="password" id="pf-pmal-senha" autocomplete="off" placeholder="deixe em branco p/ manter"></div>
+                    </div>
+                </div>
+
+                <div class="mp-card">
+                    <h3>E-mail (opcional) — tokens automáticos</h3>
+                    <p class="d">Se informar a caixa que recebe os códigos do CAD/Quimera, o sistema gera e lê os tokens sozinho (use uma senha de aplicativo no Gmail/Outlook).</p>
+                    <div class="mp-grid2">
+                        <div class="mp-f"><label>E-mail</label><input type="email" id="pf-email" autocomplete="off" placeholder="voce@gmail.com"></div>
+                        <div class="mp-f"><label>Senha de aplicativo</label><input type="password" id="pf-email-senha" autocomplete="off" placeholder="deixe em branco p/ manter"></div>
+                    </div>
+                </div>
+
+                <div class="mp-bar">
+                    <span id="mp-msg"></span>
+                    <button class="mp-btn" id="mp-salvar">Salvar perfil</button>
+                </div>
+            </div>
+        </main>
+    </section>
+
+    <script>
+        (function () {
+            'use strict';
+            const GAS_CAD_URL = 'https://script.google.com/macros/s/AKfycbwuyKpN4AbmV_CmQfZr2olClY1JveArwKEcJE3__DFf74xfnd3AlhXqnde7RPkXDlqx/exec';
+            const $ = (id) => document.getElementById(id);
+            function msg(t, cor) { const e = $('mp-msg'); if (e) { e.innerHTML = t; e.style.color = cor || 'var(--p3-text-muted)'; } }
+            function soDigitos(el) { el.addEventListener('input', function () { this.value = this.value.replace(/\D/g, ''); }); }
+
+            async function carregarStatus() {
+                try {
+                    if (typeof P3AtualizadorLocal === 'undefined' || !(await P3AtualizadorLocal.disponivel())) {
+                        msg('⚠️ Servidor local (exe) não está rodando — abra o aplicativo para salvar o perfil.', 'var(--p3-danger)');
+                        return;
+                    }
+                    const p = await P3AtualizadorLocal.perfilStatus();
+                    if (p && p.cad) {
+                        if (p.cad.login) $('pf-cad-login').value = p.cad.login;
+                        setBadge('mp-st-cad', p.cad.login && p.cad.temSenha);
+                        setBadge('mp-st-quimera', p.quimera && p.quimera.temSenha);
+                        if (p.pmal && p.pmal.login) $('pf-pmal-login').value = p.pmal.login;
+                        setBadge('mp-st-pmal', p.pmal && p.pmal.login && p.pmal.temSenha);
+                    }
+                    try {
+                        const em = await P3AtualizadorLocal.emailStatus();
+                        if (em && em.endereco) $('pf-email').value = em.endereco;
+                    } catch (e) { /* opcional */ }
+                } catch (e) { msg('Não foi possível carregar o status: ' + e.message, 'var(--p3-danger)'); }
+            }
+            function setBadge(id, ok) {
+                const el = $(id); if (!el) return;
+                el.className = 'mp-badge ' + (ok ? 'ok' : 'no');
+                el.textContent = ok ? '✅ cadastrado' : 'não cadastrado';
+            }
+
+            async function salvar() {
+                const btn = $('mp-salvar'); btn.disabled = true;
+                msg('Salvando...', 'var(--p3-text-muted)');
+                const cadLogin = $('pf-cad-login').value.trim();
+                const cadSenha = $('pf-cad-senha').value;
+                const quimeraSenha = $('pf-quimera-senha').value;
+                const pmalLogin = $('pf-pmal-login').value.trim();
+                const pmalSenha = $('pf-pmal-senha').value;
+                const email = $('pf-email').value.trim();
+                const emailSenha = $('pf-email-senha').value;
+                const partes = [];
+                try {
+                    if (typeof P3AtualizadorLocal === 'undefined' || !(await P3AtualizadorLocal.disponivel())) {
+                        msg('⚠️ Servidor local (exe) não está rodando.', 'var(--p3-danger)'); btn.disabled = false; return;
+                    }
+                    // 1) servidor local (per-usuário)
+                    const r = await P3AtualizadorLocal.perfilConfigurar({ cadLogin, cadSenha, quimeraSenha, pmalLogin, pmalSenha });
+                    partes.push('Perfil salvo' + (r && r.pmalTestado === true ? ' · PMAL ✅' : (r && r.pmalTestado === false ? ' · PMAL ❌ ' + (r.pmalErro || '') : '')));
+                    // 2) Apps Script (pra Preditiva CAD / Rastreamento continuarem logando)
+                    if (cadLogin && cadSenha) {
+                        try {
+                            const qs = new URLSearchParams({ acao: 'definir_credenciais_cad', login: cadLogin, senha: cadSenha }).toString();
+                            const resp = await fetch(GAS_CAD_URL + '?' + qs, { redirect: 'follow' });
+                            const t = await resp.text(); let d = {}; try { d = JSON.parse(t); } catch (e) {}
+                            partes.push('Apps Script: ' + (d.ok === false ? '❌' : '✅'));
+                        } catch (e) { partes.push('Apps Script: ❌'); }
+                    }
+                    // 3) e-mail (opcional)
+                    if (email) {
+                        try {
+                            const re = await P3AtualizadorLocal.emailConfigurar({ endereco: email, senha: emailSenha });
+                            partes.push('E-mail: ' + (re && re.ok ? '✅' : '❌ ' + ((re && re.erro) || '')));
+                        } catch (e) { partes.push('E-mail: ❌'); }
+                    }
+                    ['pf-cad-senha', 'pf-quimera-senha', 'pf-pmal-senha', 'pf-email-senha'].forEach(id => { $(id).value = ''; });
+                    msg('✅ ' + partes.join(' · '), '#1e6b34');
+                    carregarStatus();
+                } catch (e) {
+                    msg('Erro ao salvar: ' + e.message, 'var(--p3-danger)');
+                } finally { btn.disabled = false; }
+            }
+
+            document.addEventListener('DOMContentLoaded', function () {
+                soDigitos($('pf-cad-login')); soDigitos($('pf-pmal-login'));
+                $('mp-salvar').onclick = salvar;
+                carregarStatus();
+            });
+        })();
+    </script>
+</body>
+
+</html>

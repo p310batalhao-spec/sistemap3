@@ -215,6 +215,9 @@
         { id: 'solucoesia', domId: 'nav-solucoesia', href: 'page/solucoesia.html', label: 'Soluções IA',
           icone: 'https://img.icons8.com/sf-regular/48/bot.png', w: 48, h: 48,
           condicao: function (s) { return !!s && s.unidadeId === '10bpm'; } },
+        { id: 'meu-perfil', href: 'page/meu-perfil.html', label: 'Meu Perfil',
+          icone: 'https://img.icons8.com/ios/50/key-security.png', w: 48, h: 48,
+          titulo: 'Acessos CAD / Quimera / PMAL (cadastro único por usuário)' },
         { id: 'usuarios', domId: 'nav-usuarios', href: 'page/admin-usuarios.html', label: 'Usuários',
           icone: 'https://img.icons8.com/ios/50/administrator-male.png', w: 48, h: 48,
           condicao: function (s) { return !!s && s.nivel === 'admin'; } }
@@ -471,6 +474,33 @@
         }
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', garantir);
         else garantir();
+    })();
+
+    // ── Ativa o usuário P3 no servidor local (multiusuário) ───────────
+    // Cada usuário P3 (CPF) tem suas próprias credenciais CAD/Quimera/PMAL
+    // no exe. Aqui, em TODA página, avisamos o backend quem está logado pra
+    // ele usar o arquivo de credenciais certo (login automático). Carrega
+    // js/core/atualizador-local.js se a página ainda não tiver.
+    (function () {
+        var prefixo = estaEmSubpasta() ? '../' : '';
+        function ativar() {
+            try {
+                var s = (window.P3 && window.P3.getSession) ? window.P3.getSession() : null;
+                if (s && s.cpf && typeof P3AtualizadorLocal !== 'undefined') {
+                    P3AtualizadorLocal.sessaoAtivar(s.cpf);
+                }
+            } catch (e) { /* servidor local offline — segue normal */ }
+        }
+        function quando(fn) {
+            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn); else fn();
+        }
+        if (typeof P3AtualizadorLocal !== 'undefined') { quando(ativar); }
+        else {
+            var sc = document.createElement('script');
+            sc.src = prefixo + 'js/core/atualizador-local.js';
+            sc.async = false; sc.onload = function () { quando(ativar); };
+            document.body.appendChild(sc);
+        }
     })();
 
     // Relógio e "Bem-vindo(a)" — centraliza o que hoje cada página

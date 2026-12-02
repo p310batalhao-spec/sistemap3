@@ -65,13 +65,18 @@
                 setMsg('O servidor local (exe do Sistema P3) não está rodando. Abra o aplicativo e tente de novo.', true);
                 return;
             }
+            // Multiusuário: garante que o backend está com ESTE usuário ativo.
+            try {
+                const s = window.P3 && window.P3.getSession ? window.P3.getSession() : null;
+                if (s && s.cpf) await P3AtualizadorLocal.sessaoAtivar(s.cpf);
+            } catch (e) { /* segue */ }
             const st = await P3AtualizadorLocal.pmalStatus();
             if (st && st.indisponivel) {
                 setMsg('Recurso disponível após atualizar o executável do Sistema P3.', true);
                 return;
             }
             if (!st || !st.configurado) {
-                setMsg('Acesso ao PMAL não configurado. Clique em <b>🔑 Acesso PMAL</b> para informar CPF e senha.', true);
+                setMsg('Acesso ao PMAL não configurado. Vá em <b>⚙️ Meu Perfil</b> e cadastre o CPF e a senha do PMAL (uma vez).', true);
                 return;
             }
             const r = await P3AtualizadorLocal.pmalTcos(OPM);
@@ -450,9 +455,7 @@
             return;
         }
 
-        $('ct-btn-config').onclick = function () {
-            if (window.CadLoginModal) CadLoginModal.abrir();
-        };
+        $('ct-btn-config').onclick = function () { window.location.href = 'meu-perfil.html'; };
         $('ct-btn-atualizar').onclick = carregarTcos;
         $('ct-filtro').addEventListener('input', aplicarFiltro);
         $('ct-modal-fechar').onclick = fecharModal;

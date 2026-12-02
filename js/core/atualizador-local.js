@@ -158,6 +158,41 @@
                 return resp.json();
             }
 
+            // ── Sessão / Perfil / Token (multiusuário) ──
+            // Ativa o usuário P3 no backend (seleciona o arquivo de
+            // credenciais dele pelo CPF). Chamado no carregamento das páginas.
+            async function sessaoAtivar(cpf) {
+                try {
+                    const resp = await fetch(`${URL_BASE}/sessao/ativar`, {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ cpf: cpf }),
+                    });
+                    if (resp.status === 404) return { ok: false, indisponivel: true };
+                    return resp.json();
+                } catch (e) { return { ok: false, indisponivel: true }; }
+            }
+            async function perfilStatus() {
+                const resp = await fetch(`${URL_BASE}/perfil/status`);
+                if (resp.status === 404) return { ok: false, indisponivel: true };
+                return resp.json();
+            }
+            async function perfilConfigurar(dados) {
+                const resp = await fetch(`${URL_BASE}/perfil/configurar`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(dados || {}),
+                });
+                if (resp.status === 404) return { ok: false, erro: 'Atualize o executável do Sistema P3.' };
+                return resp.json();
+            }
+            async function cadToken(token) {
+                const resp = await fetch(`${URL_BASE}/cad/token`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ token: token }),
+                });
+                if (resp.status === 404) return { ok: false, erro: 'Atualize o executável do Sistema P3.' };
+                return resp.json();
+            }
+
             // Consulta Integrada de Pessoas (page/consulta-pessoa.html) — ver
             // rota /pessoa/consultar em tools/atualizador-local/app.py.
             // Streaming NDJSON (mesmo padrão de atualizarMovimentacoes acima) —
@@ -619,6 +654,10 @@
                 pmalTcoVisao: pmalTcoVisao,
                 pmalBuscaPessoa: pmalBuscaPessoa,
                 pmalArtigoIa: pmalArtigoIa,
+                sessaoAtivar: sessaoAtivar,
+                perfilStatus: perfilStatus,
+                perfilConfigurar: perfilConfigurar,
+                cadToken: cadToken,
                 consultarPessoaStream: consultarPessoaStream,
                 ocorrenciaDetalhe: ocorrenciaDetalhe,
                 buscarPessoaPorNome: buscarPessoaPorNome,

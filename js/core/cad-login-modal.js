@@ -80,7 +80,7 @@
         div.innerHTML = `
             <div class="clm-box">
                 <div class="clm-head">
-                    🔑 Login CAD SEDS/AL, Quimera e PMAL
+                    🔑 Tokens do dia (CAD e Quimera)
                     <button type="button" id="clm-btn-fechar-x" title="Fechar">✕</button>
                 </div>
                 <div class="clm-body">
@@ -93,45 +93,19 @@
                     <button type="button" id="clm-btn-enviar" style="width:100%;background:#1e6b34;color:#fff;border:none;border-radius:6px;padding:11px 12px;cursor:pointer;font-size:.88rem;font-weight:700;margin-bottom:6px;">📨 Gerar e enviar os 2 códigos pro meu e-mail</button>
                     <div id="clm-auto-msg" style="font-size:.78rem;min-height:1.1em;color:var(--p3-text-muted,#7a7a72);margin-bottom:6px;"></div>
 
-                    <div class="clm-secao-titulo">Login no CAD (cole o token recebido)</div>
                     <div class="clm-instrucao">
-                        <strong>Por que login e senha, além do token?</strong><br>
-                        A consulta é liberada pela SUA conta pessoal (CPF+senha), não só pelo token — o token
-                        sozinho só autentica o rastreamento de viaturas. É a MESMA sessão usada em todas as
-                        telas que precisam do CAD.<br>
-                        <span style="color:#b46400">⚠️ O token expira em 24h — renove diariamente.</span>
+                        🔐 Login e senha do <strong>CAD, Quimera e PMAL</strong> ficam em <strong>Meu Perfil</strong>
+                        (cadastro único por usuário). Aqui você só cola os <strong>tokens do dia</strong>.
+                        <span style="color:#b46400">⚠️ O token do CAD expira em 24h; o código do Quimera dura algumas horas.</span>
                     </div>
-                    <label>CPF de acesso (só números):</label>
-                    <input type="text" id="clm-login" placeholder="09089567461" inputmode="numeric">
-                    <label>Senha:</label>
-                    <input type="password" id="clm-senha" placeholder="Senha do CAD" autocomplete="off">
+
+                    <div class="clm-secao-titulo">Token do CAD (do dia)</div>
                     <label>Token de acesso (ex: TK2037113550):</label>
                     <input type="text" id="clm-token-cad" class="clm-token-field" placeholder="TK2037113550">
 
-                    <div class="clm-secao-titulo">2ª fonte de foto — Quimera (opcional)</div>
-                    <div class="clm-instrucao">
-                        <strong>De onde vem esse código?</strong><br>
-                        Chega por e-mail ("Aplicativo Quimera &lt;naoresponda@seguranca.al.gov.br&gt;") a cada
-                        login novo no app Quimera. Deixe em branco pra não mexer no que já está salvo.<br>
-                        <span style="color:#b46400">⚠️ Dura só ALGUMAS HORAS (bem menos que o token do CAD acima).
-                        O login do Quimera usa o MESMO CPF do CAD acima, mas a senha pode ser diferente — se for
-                        esse o seu caso, preencha "Senha do Quimera" abaixo.</span>
-                    </div>
-                    <label>Senha do Quimera (só se for diferente da senha do CAD):</label>
-                    <input type="password" id="clm-senha-quimera" placeholder="Deixe em branco se for a mesma senha do CAD" autocomplete="off">
+                    <div class="clm-secao-titulo">Código do Quimera (do dia, opcional)</div>
                     <label>Código de 6 dígitos:</label>
                     <input type="text" id="clm-token-quimera" class="clm-token-field" placeholder="000000" inputmode="numeric" maxlength="6">
-
-                    <div class="clm-secao-titulo">PMAL — Central (TCO / Capa)</div>
-                    <div class="clm-instrucao">
-                        Acesso ao <strong>central.pm.al.gov.br</strong> (usado na página "Geração de Capa de TCO").
-                        Login e senha <strong>próprios do PMAL</strong> — podem ser diferentes do CAD. Deixe a senha em
-                        branco para não mexer na que já está salva.
-                    </div>
-                    <label>CPF de acesso ao PMAL (só números):</label>
-                    <input type="text" id="clm-pmal-login" placeholder="somente números" inputmode="numeric">
-                    <label>Senha do PMAL:</label>
-                    <input type="password" id="clm-pmal-senha" placeholder="Senha do sistema PMAL" autocomplete="off">
 
                     <div id="clm-msg"></div>
                 </div>
@@ -143,8 +117,6 @@
         `;
         document.body.appendChild(div);
 
-        document.getElementById('clm-login').addEventListener('input', function () { this.value = this.value.replace(/\D/g, ''); });
-        document.getElementById('clm-pmal-login').addEventListener('input', function () { this.value = this.value.replace(/\D/g, ''); });
         document.getElementById('clm-token-cad').addEventListener('input', function () { this.value = this.value.toUpperCase(); });
         document.getElementById('clm-token-quimera').addEventListener('input', function () { this.value = this.value.replace(/\D/g, ''); });
         document.getElementById('clm-btn-fechar-x').addEventListener('click', fechar);
@@ -170,43 +142,37 @@
     async function abrir() {
         garantirModal();
         document.getElementById('clm-overlay').classList.add('aberto');
-        document.getElementById('clm-senha').value = '';
         document.getElementById('clm-token-cad').value = '';
         document.getElementById('clm-token-quimera').value = '';
-        document.getElementById('clm-senha-quimera').value = '';
-        document.getElementById('clm-login').value = localStorage.getItem(CAD_LOGIN_KEY) || '';
         const msgEl = document.getElementById('clm-msg');
+        const autoMsg = document.getElementById('clm-auto-msg');
         msgEl.style.color = 'var(--p3-text-muted,#7a7a72)';
-        msgEl.textContent = 'Carregando status atual...';
+        msgEl.textContent = 'Carregando status...';
         try {
             if (typeof P3AtualizadorLocal !== 'undefined' && await P3AtualizadorLocal.disponivel()) {
-                const [statusCad, statusIdseg] = await Promise.all([
-                    P3AtualizadorLocal.statusCad(), P3AtualizadorLocal.idsegStatus(),
-                ]);
-                if (statusCad.login) document.getElementById('clm-login').value = statusCad.login;
-                msgEl.textContent = 'CAD: ' + (statusCad.configurado ? '✅ configurado' : '⛔ não configurado')
-                    + ' · 2ª fonte de foto: ' + (statusIdseg.configurado ? '✅ configurada' : '➖ não configurada');
-                // Validade atual dos tokens (só informativo)
+                let perfil = null;
+                try { perfil = await P3AtualizadorLocal.perfilStatus(); } catch (e) { /* exe antigo */ }
+                const temCad = perfil && perfil.cad && perfil.cad.login && perfil.cad.temSenha;
+                if (!temCad) {
+                    msgEl.style.color = '#b46400';
+                    msgEl.innerHTML = '⚠️ Cadastre login e senha do CAD em <b>Meu Perfil</b> antes de informar o token.';
+                } else {
+                    msgEl.style.color = 'var(--p3-text-muted,#7a7a72)';
+                    msgEl.textContent = 'Login/senha no perfil ✅ — cole o(s) token(s) do dia e salve.';
+                }
                 try {
                     const stAuth = await P3AtualizadorLocal.authStatus();
-                    const autoMsg = document.getElementById('clm-auto-msg');
-                    if (stAuth && stAuth.indisponivel) { autoMsg.textContent = 'ℹ️ Atualize o executável do Sistema P3 para gerar os tokens aqui.'; }
+                    if (stAuth && stAuth.indisponivel) { if (autoMsg) autoMsg.textContent = 'ℹ️ Atualize o executável do Sistema P3.'; }
                     else if (stAuth && stAuth.ok) {
                         const c = stAuth.cad || {}, q = stAuth.quimera || {};
-                        autoMsg.textContent = `Status: CAD ${c.valido ? '✅ válido' : '⛔ vencido'} · Quimera ${q.valido ? `✅ (~${q.expiraEmMin}min)` : '⛔ vencido'}`;
+                        if (autoMsg) autoMsg.textContent = `Status atual: CAD ${c.valido ? '✅ válido' : '⛔ vencido'} · Quimera ${q.valido ? `✅ (~${q.expiraEmMin}min)` : '⛔ vencido'}`;
                     }
-                } catch (e) { /* rota indisponível — segue com o manual */ }
-                // PMAL — prefill do CPF já salvo (se houver).
-                try {
-                    const stPmal = await P3AtualizadorLocal.pmalStatus();
-                    if (stPmal && stPmal.login) document.getElementById('clm-pmal-login').value = stPmal.login;
-                    if (stPmal) msgEl.textContent += ' · PMAL: ' + (stPmal.configurado ? '✅ configurado' : '➖ não configurado');
-                } catch (e) { /* rota indisponível (exe antigo) */ }
+                } catch (e) { /* opcional */ }
             } else {
-                msgEl.textContent = 'Servidor local não está respondendo — o login ainda pode ser salvo no Apps Script.';
+                msgEl.textContent = 'Servidor local offline — o token ainda pode ser salvo no Apps Script.';
             }
         } catch (e) {
-            msgEl.textContent = 'Não foi possível carregar o status atual — preencha e salve normalmente.';
+            msgEl.textContent = 'Preencha o(s) token(s) e salve.';
         }
     }
 
@@ -216,145 +182,67 @@
     }
 
     async function salvar() {
-        const login = document.getElementById('clm-login').value.trim();
-        const senha = document.getElementById('clm-senha').value;
         const tokenCad = document.getElementById('clm-token-cad').value.trim();
         const tokenQuimera = document.getElementById('clm-token-quimera').value.trim();
-        const senhaQuimera = document.getElementById('clm-senha-quimera').value;
-        const pmalLogin = document.getElementById('clm-pmal-login').value.trim();
-        const pmalSenha = document.getElementById('clm-pmal-senha').value;
         const msgEl = document.getElementById('clm-msg');
         const btn = document.getElementById('clm-btn-salvar');
 
-        // PMAL — independente do CAD (só servidor local). Salva/testa se o
-        // CPF do PMAL foi preenchido.
-        let statusPmal = null;
-        if (pmalLogin) {
-            if (typeof P3AtualizadorLocal !== 'undefined' && await P3AtualizadorLocal.disponivel()) {
-                msgEl.style.color = 'var(--p3-text-muted,#7a7a72)';
-                msgEl.textContent = 'Salvando/testando acesso ao PMAL...';
-                try {
-                    const rp = await P3AtualizadorLocal.pmalConfigurar(pmalLogin, pmalSenha);
-                    statusPmal = { ok: !!rp.ok, msg: rp.ok ? 'login testado' : (rp.erro || 'falhou') };
-                } catch (e) { statusPmal = { ok: false, msg: 'erro de conexão — ' + e.message }; }
-            } else {
-                statusPmal = { ok: null, msg: 'servidor local não está rodando' };
-            }
-            document.getElementById('clm-pmal-senha').value = '';
-        }
-
-        // Se o usuário preencheu SÓ o PMAL (sem CAD), encerra aqui.
-        if (!login && !tokenCad) {
-            if (statusPmal) {
-                msgEl.style.color = statusPmal.ok ? '#1e6b34' : (statusPmal.ok === null ? '#b46400' : 'var(--p3-danger,#c0392b)');
-                msgEl.textContent = 'PMAL: ' + (statusPmal.ok ? '✅ salvo e testado' : (statusPmal.ok === null ? 'salvo (servidor local offline)' : '❌ ' + statusPmal.msg));
-            } else {
-                msgEl.style.color = 'var(--p3-danger,#c0392b)';
-                msgEl.textContent = 'Preencha os dados do CAD ou do PMAL.';
-            }
-            return;
-        }
-
-        if (!login || login.length < 11) { msgEl.style.color = 'var(--p3-danger,#c0392b)'; msgEl.textContent = 'Informe o CPF de acesso ao CAD (11 dígitos).'; return; }
-        if (!tokenCad) { msgEl.style.color = 'var(--p3-danger,#c0392b)'; msgEl.textContent = 'Informe o token de acesso ao CAD.'; return; }
-        if (!/^TK\d+$/.test(tokenCad) && !/^\d+$/.test(tokenCad)) {
+        if (!tokenCad && !tokenQuimera) { msgEl.style.color = 'var(--p3-danger,#c0392b)'; msgEl.textContent = 'Informe ao menos um token (CAD ou Quimera).'; return; }
+        if (tokenCad && !/^TK\d+$/.test(tokenCad) && !/^\d+$/.test(tokenCad)) {
             msgEl.style.color = 'var(--p3-danger,#c0392b)';
-            msgEl.textContent = 'Formato de token inválido. Use TK seguido de números (ex: TK2037113550).';
-            return;
+            msgEl.textContent = 'Formato de token do CAD inválido (ex: TK2037113550).'; return;
         }
         if (tokenQuimera && !/^\d{6}$/.test(tokenQuimera)) {
             msgEl.style.color = 'var(--p3-danger,#c0392b)';
-            msgEl.textContent = 'O código do Quimera precisa ter 6 dígitos.';
-            return;
+            msgEl.textContent = 'O código do Quimera precisa ter 6 dígitos.'; return;
         }
 
         btn.disabled = true;
+        const local = (typeof P3AtualizadorLocal !== 'undefined') && await P3AtualizadorLocal.disponivel();
+        const partes = [];
+        let algumOk = false;
 
-        // Apps Script — mesma dupla tentativa que cad-status-banner.js já
-        // fazia (uma falhar não impede a outra de rodar).
-        msgEl.style.color = 'var(--p3-text-muted,#7a7a72)';
-        msgEl.textContent = 'Salvando credenciais no Apps Script...';
-        let statusGas;
-        try {
-            const dataCred = await fetchCAD('definir_credenciais_cad', { login: login, senha: senha });
-            if (dataCred.ok === false) {
-                statusGas = { ok: false, msg: dataCred.erro || 'Falha ao salvar CPF/senha.' };
+        // ── Token do CAD (reusa login/senha do perfil) ──
+        if (tokenCad) {
+            if (local) {
+                msgEl.style.color = 'var(--p3-text-muted,#7a7a72)';
+                msgEl.textContent = 'Validando token do CAD no servidor local...';
+                try {
+                    const r = await P3AtualizadorLocal.cadToken(tokenCad);
+                    partes.push('CAD (local): ' + (r.ok ? '✅' : '❌ ' + (r.erro || 'falhou')));
+                    if (r.ok) algumOk = true;
+                } catch (e) { partes.push('CAD (local): ❌ ' + e.message); }
+            }
+            // Apps Script — reusa login/senha já salvos no GAS (via Meu Perfil).
+            try {
+                const d = await fetchCAD('definir_token', { token: tokenCad });
+                partes.push('CAD (Apps Script): ' + (d.ok === false ? '❌ ' + (d.erro || 'falhou') : '✅'));
+                if (d.ok !== false) algumOk = true;
+            } catch (e) { partes.push('CAD (Apps Script): ❌ ' + e.message); }
+        }
+
+        // ── Código do Quimera (só servidor local) ──
+        if (tokenQuimera) {
+            if (local) {
+                msgEl.textContent = 'Salvando código do Quimera...';
+                try {
+                    const r = await P3AtualizadorLocal.idsegConfigurar(tokenQuimera, '');
+                    partes.push('Quimera: ' + (r.ok ? '✅' : '❌ ' + (r.erro || 'falhou')));
+                    if (r.ok) algumOk = true;
+                } catch (e) { partes.push('Quimera: ❌ ' + e.message); }
             } else {
-                msgEl.textContent = 'Validando token com o CAD (Apps Script)...';
-                const dataToken = await fetchCAD('definir_token', { token: tokenCad });
-                if (dataToken.ok === false) {
-                    statusGas = { ok: false, msg: dataToken.erro || 'Token inválido ou expirado.' };
-                } else {
-                    msgEl.textContent = 'Testando login completo no Apps Script...';
-                    const dataAuth = await fetchCAD('diagnostico_auth', {});
-                    const trace = dataAuth && dataAuth.trace;
-                    if (dataAuth.ok === false || !trace || trace.erro || !trace.sessidFinal) {
-                        statusGas = { ok: false, msg: 'login completo falhou: ' + ((trace && trace.erro) || dataAuth.erro || 'sessão final não obtida') };
-                    } else {
-                        statusGas = { ok: true, msg: 'validado' };
-                    }
-                }
-            }
-        } catch (e) {
-            statusGas = { ok: false, msg: 'erro de conexão — ' + e.message };
-        }
-
-        // Servidor local — mesma credencial vale pro atualizador-local
-        // (Consulta Integrada, Denúncias Recorrentes, busca de foto).
-        msgEl.textContent = 'Testando no servidor local...';
-        let statusLocal;
-        if (typeof P3AtualizadorLocal !== 'undefined' && await P3AtualizadorLocal.disponivel()) {
-            try {
-                const respLocal = await P3AtualizadorLocal.configurarCad(login, senha, tokenCad);
-                statusLocal = { ok: !!respLocal.ok, msg: respLocal.ok ? 'login testado com sucesso' : (respLocal.erro || 'falhou') };
-            } catch (e) {
-                statusLocal = { ok: false, msg: 'erro de conexão — ' + e.message };
-            }
-        } else {
-            statusLocal = { ok: null, msg: 'servidor local não está rodando agora' };
-        }
-
-        // Quimera — só servidor local (não existe no Apps Script), só
-        // tenta se o código de 6 dígitos foi preenchido.
-        let statusIdseg = null;
-        if (tokenQuimera && typeof P3AtualizadorLocal !== 'undefined' && await P3AtualizadorLocal.disponivel()) {
-            msgEl.textContent = 'Salvando token da 2ª fonte de foto (Quimera)...';
-            try {
-                const rIdseg = await P3AtualizadorLocal.idsegConfigurar(tokenQuimera, senhaQuimera);
-                statusIdseg = { ok: !!rIdseg.ok, msg: rIdseg.ok ? 'ok' : (rIdseg.erro || 'falhou') };
-            } catch (e) {
-                statusIdseg = { ok: false, msg: 'erro de conexão — ' + e.message };
+                partes.push('Quimera: ➖ servidor local offline');
             }
         }
 
-        const algumFuncionou = statusGas.ok || statusLocal.ok === true;
-        if (algumFuncionou) {
+        if (algumOk && tokenCad) {
             localStorage.setItem(TOKEN_GEO_KEY, tokenCad);
             localStorage.setItem(TOKEN_GEO_TS_KEY, Date.now().toString());
-            localStorage.setItem(CAD_LOGIN_KEY, login);
         }
-        document.getElementById('clm-senha').value = '';
-        document.getElementById('clm-senha-quimera').value = '';
-
-        const iconeGas = statusGas.ok ? '✅' : '❌';
-        const iconeLocal = statusLocal.ok === true ? '✅' : (statusLocal.ok === false ? '❌' : '➖');
-        const partes = [`Apps Script: ${iconeGas} ${statusGas.msg}`, `Servidor local: ${iconeLocal} ${statusLocal.msg}`];
-        if (statusIdseg) partes.push(`Quimera: ${statusIdseg.ok ? '✅' : '❌'} ${statusIdseg.msg}`);
-        if (statusPmal) partes.push(`PMAL: ${statusPmal.ok ? '✅' : (statusPmal.ok === null ? '➖' : '❌')} ${statusPmal.msg}`);
-        const tudoQueFoiTentadoFuncionou = algumFuncionou && (!statusIdseg || statusIdseg.ok);
-        msgEl.style.color = tudoQueFoiTentadoFuncionou ? '#1e6b34' : (algumFuncionou ? '#b46400' : 'var(--p3-danger,#c0392b)');
-        msgEl.textContent = partes.join(' · ');
+        msgEl.style.color = algumOk ? '#1e6b34' : 'var(--p3-danger,#c0392b)';
+        msgEl.textContent = partes.join(' · ') || 'Nada a salvar.';
         btn.disabled = false;
-
-        // Recarrega a página quando algo relevante funcionou — garante que
-        // qualquer estado que dependia do login antigo já nasce com a
-        // sessão nova, sem precisar fechar/reabrir a página manualmente.
-        if (algumFuncionou) {
-            setTimeout(function () {
-                fechar();
-                location.reload();
-            }, 1800);
-        }
+        if (algumOk) setTimeout(function () { fechar(); location.reload(); }, 1600);
     }
 
     // Indicador de status clicável, pra páginas que querem mostrar "CAD
