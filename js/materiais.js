@@ -35,8 +35,9 @@ const OPCOES_LOCAL = ['CISP - Palmeira dos Índios', 'CISP - Maribondo', 'Fiel D
 // valores livres (ex.: "CONCLUSO PARA JULGAMENTO (09/01/2026)"); montarSelect
 // adiciona o valor atual quando não estiver na lista, pra exibir certo.
 const OPCOES_STATUS_ESAJ = ['PENDENTE', 'PROTOCOLADO-ESAJ', 'ARQUIVADO', 'JULGADO-ESAJ', 'BAIXADO-ESAJ', 'SUSPENSO-ESAJ'];
-// SITUAÇÃO = situação de guarda do material.
-const OPCOES_SITUACAO = ['APREENDIDO', 'A DEVOLVER', 'DEVOLVIDO', 'DESTRUÍDO', 'FIEL DEPOSITÁRIO', 'EM TRÂNSITO'];
+// SITUAÇÃO = situação de guarda do material (dispara os termos: A DEVOLVER,
+// FIEL DEPOSITÁRIO; ARQUIVADO/DEVOLVIDO também ficam disponíveis).
+const OPCOES_SITUACAO = ['APREENDIDO', 'A DEVOLVER', 'DEVOLVIDO', 'ARQUIVADO', 'DESTRUÍDO', 'FIEL DEPOSITÁRIO', 'EM TRÂNSITO'];
 
 // ====================================================================
 // LOGIN E RELÓGIO

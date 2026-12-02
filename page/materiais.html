@@ -1,4 +1,4 @@
-                                                                                                                                                                                                                    <!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="pt-br">
 
 <head>
@@ -7,11 +7,57 @@
     <title>Sistema de Gerenciamento P3 - Materiais Apreendidos</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap">
     <link rel="stylesheet" href="../css/theme.css">
     <link rel="stylesheet" href="../css/style.css">
     <link rel="stylesheet" href="../css/stylesmateriais.css">
     <link rel="shortcut icon" href="../img/favicon.ico" type="image/x-icon">
+    <style>
+        /* ====== Materiais — layout "Painel Compacto" (só o conteúdo) ====== */
+        .mt-wrap { max-width: 1280px; margin: 0 auto; padding: 4px 2px 40px; }
+        .mt-head { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
+        .mt-title { font: 800 1.3rem 'Inter', sans-serif; margin: 0; color: var(--p3-text); }
+        .mt-sub { color: var(--p3-text-muted); font-size: .84rem; margin: 2px 0 0; }
+        .mt-loading { margin: 0 0 0 auto; font-size: .8rem; color: var(--p3-text-muted); }
+
+        .mt-kpis { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+        .mt-kpi { flex: 1; min-width: 150px; background: var(--p3-surface); border: 1px solid var(--p3-border);
+            border-left: 4px solid var(--p3-blue-500); border-radius: 11px; padding: 11px 15px; box-shadow: var(--p3-shadow-md); }
+        .mt-kpi .n { font: 800 1.45rem 'Inter', sans-serif; color: var(--p3-text); line-height: 1; }
+        .mt-kpi .l { color: var(--p3-text-muted); font-size: .72rem; font-weight: 600; margin-top: 4px; }
+        .mt-kpi.warn { border-left-color: var(--p3-warning); }
+        .mt-kpi.blue { border-left-color: #2563a8; }
+        .mt-kpi.ok { border-left-color: var(--p3-success); }
+
+        .mt-bar { display: flex; gap: 8px; align-items: center; background: var(--p3-surface); border: 1px solid var(--p3-border);
+            border-radius: 11px; padding: 9px 11px; margin-bottom: 12px; flex-wrap: wrap; box-shadow: var(--p3-shadow-md); }
+        .mt-search { flex: 1; min-width: 190px; display: flex; align-items: center; gap: 7px; background: var(--p3-bg);
+            border: 1px solid var(--p3-border); border-radius: 8px; padding: 7px 11px; }
+        .mt-search input { border: none; background: transparent; color: var(--p3-text); outline: none; width: 100%; font: 500 .84rem 'Inter', sans-serif; }
+        .mt-bar select { padding: 8px 10px; border: 1px solid var(--p3-border); border-radius: 8px; background: var(--p3-bg);
+            color: var(--p3-text); font: 600 .8rem 'Inter', sans-serif; }
+        .mt-sp { flex: 1; }
+        .mt-btn { border: none; border-radius: 8px; font: 700 .8rem 'Inter', sans-serif; cursor: pointer;
+            padding: 8px 15px; display: inline-flex; align-items: center; gap: 6px; }
+        .mt-btn.primary { background: var(--p3-blue-700); color: #fff; }
+        .mt-btn.ghost { background: var(--p3-bg); color: var(--p3-text); border: 1px solid var(--p3-border); }
+        .mt-btn.icon { background: var(--p3-bg); color: var(--p3-text); border: 1px solid var(--p3-border); padding: 8px 11px; }
+        .mt-btn.esaj { background: var(--p3-blue-500); color: #fff; }
+        .mt-btn img { display: block; }
+
+        .mt-grid { background: var(--p3-surface); border: 1px solid var(--p3-border); border-radius: 11px; overflow: hidden; box-shadow: var(--p3-shadow-md); }
+        .mt-scroll { overflow: auto; }
+        #tabela-materiais { width: 100%; border-collapse: collapse; font-size: .8rem; color: var(--p3-text); }
+        #tabela-materiais thead th { background: var(--p3-bg); color: var(--p3-text-muted); text-align: left; padding: 10px 11px;
+            font-weight: 700; font-size: .66rem; text-transform: uppercase; letter-spacing: .04em;
+            border-bottom: 2px solid var(--p3-border); position: sticky; top: 0; white-space: nowrap; z-index: 1; }
+        #tabela-materiais tbody td { padding: 9px 11px; border-bottom: 1px solid var(--p3-border); vertical-align: middle; }
+        #tabela-materiais tbody tr:nth-child(even) { background: var(--p3-bg); }
+        #tabela-materiais tbody tr:hover { background: var(--p3-blue-100); }
+        #tabela-materiais tbody td:nth-child(6) { max-width: 260px; }
+
+        @media (max-width: 640px) { .mt-loading { margin: 0; } .mt-sp { display: none; } }
+    </style>
 </head>
 
 <body>
@@ -19,77 +65,52 @@
     <script src="../js/core/header-nav.js" data-active="materiais"></script>
 
     <section class="pagecomplete">
-
         <main>
+            <div class="mt-wrap">
 
-            <div class="totalcards">
-                <div class="cardnumero">
-                    <h4>Total de Materiais</h4>
-                    <p id="total-materiais">0</p>
-                </div>
-                <div class="cardnumero">
-                    <h4>Total Ano Anterior</h4>
-                    <p id="total-ano-anterior">0</p>
-                </div> <!-- FIM cardnumero -->
-                <div class="cardnumero">
-                    <h4>Total do Ano</h4>
-                    <p id="total-ano-atual">0</p>
-                </div><!-- FIM cardnumero -->
-                <div class="cardnumero">
-                    <h4>Total Devolvidos</h4>
-                    <p id="total-devolvidos">0</p>
-                </div><!-- FIM cardnumero -->
-            </div><!-- FIM totalcards -->
-
-            <div class="TabelaEventos">
-                <h3>Cadastro e Gerenciamento de Materiais Apreendidos</h3>
-
-                <div class="adicionar-cadastro-container">
-                    <button id="btn-adicionar-cadastro">
-                        <img width="20" height="20" src="https://img.icons8.com/ios-filled/50/plus--v1.png"
-                            alt="Adicionar" />
-                        Adicionar Novo Material
-                    </button>
-                    <p id="mensagem-carregamento">Carregando dados, aguarde...</p>
-                </div> <!-- FIM adicionar-cadastro-container -->
-
-                <div class="filtros-container">
-                    <label for="filtro-tipo">Filtrar por:</label>
-                    <select id="filtro-tipo">
-                        <option value="">Selecione o campo</option>
-                    </select>
-
-                    <input type="text" id="filtro-valor-text" placeholder="Digite o valor...">
-                    <button id="btn-aplicar-filtro">Aplicar Filtro</button>
-                    <button id="btn-limpar-filtro" style="display: none;">Limpar Filtro</button>
-
-                    <div class="actions-bar">
-                        <button id="btn-imprimir" class="action-button primary-button">
-                            <img width="24" height="24" src="https://img.icons8.com/material-outlined/24/print.png"
-                                alt="Imprimir" />
-                        </button>
-                    </div>
+                <div class="mt-head">
                     <div>
-                        <button id="btn-sincronizar-esaj" class="action-button" title="Sincronizar Status com e-SAJ"
-                            style="background-color: #1a3d5d; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; display: flex; align-items: center; gap: 5px;">
-                            <img width="20" height="20"
-                                src="https://img.icons8.com/material-outlined/24/ffffff/refresh.png"
-                                alt="Sincronizar" />
-                            Sincronizar e-SAJ
-                        </button>
+                        <h1 class="mt-title">Materiais Apreendidos</h1>
+                        <p class="mt-sub">Objetos sob guarda do batalhão — situação e andamento processual.</p>
+                    </div>
+                    <p id="mensagem-carregamento" class="mt-loading">Carregando dados, aguarde...</p>
+                </div>
+
+                <div class="mt-kpis">
+                    <div class="mt-kpi"><div class="n" id="total-materiais">0</div><div class="l">Total de materiais</div></div>
+                    <div class="mt-kpi warn"><div class="n" id="total-ano-atual">0</div><div class="l">Cadastrados no ano</div></div>
+                    <div class="mt-kpi"><div class="n" id="total-ano-anterior">0</div><div class="l">Ano anterior</div></div>
+                    <div class="mt-kpi blue"><div class="n" id="total-devolvidos">0</div><div class="l">Devolvidos</div></div>
+                </div>
+
+                <div class="mt-bar">
+                    <div class="mt-search"><span>🔍</span><input type="text" id="filtro-valor-text" placeholder="Buscar por ocorrência, autor, descrição..."></div>
+                    <select id="filtro-tipo"><option value="">Filtrar por campo…</option></select>
+                    <button id="btn-aplicar-filtro" class="mt-btn ghost">Aplicar</button>
+                    <button id="btn-limpar-filtro" class="mt-btn ghost" style="display:none">Limpar</button>
+                    <span class="mt-sp"></span>
+                    <button id="btn-adicionar-cadastro" class="mt-btn primary">＋ Novo material</button>
+                    <button id="btn-imprimir" class="mt-btn icon" title="Imprimir">
+                        <img width="18" height="18" src="https://img.icons8.com/material-outlined/24/print.png" alt="Imprimir" />
+                    </button>
+                    <button id="btn-sincronizar-esaj" class="mt-btn esaj" title="Sincronizar Status com e-SAJ">
+                        <img width="18" height="18" src="https://img.icons8.com/material-outlined/24/ffffff/refresh.png" alt="Sincronizar" /> Sincronizar e-SAJ
+                    </button>
+                </div>
+
+                <div class="mt-grid">
+                    <div class="mt-scroll">
+                        <table id="tabela-materiais">
+                            <thead>
+                                <tr id="tabela-head-row"></tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
                     </div>
                 </div>
 
-                <div class="tabela-container">
-                    <table id="tabela-materiais">
-                        <thead>
-                            <tr id="tabela-head-row"></tr>
-                        </thead>
-                        <tbody>
-                        </tbody>
-                    </table>
-                </div>
             </div>
+
             <div id="overlay-sidebar" class="overlay-sidebar"></div>
 
             <form class="sidbarform" id="form-materiais">
@@ -112,10 +133,10 @@
 
     <footer>
         <h4>Seção de Planejamento, Instrução e Estatística - P3/10ºBPM</h4>
-    <div style="position:fixed;bottom:6px;right:10px;font-size:.65rem;opacity:.5;color:inherit;z-index:1;pointer-events:none;">Criado por 1º Tenente Calheiros</div>
+        <div style="position:fixed;bottom:6px;right:10px;font-size:.65rem;opacity:.5;color:inherit;z-index:1;pointer-events:none;">Criado por 1º Tenente Calheiros</div>
     </footer>
 
-<script src="../js/materiais.js"></script>
+    <script src="../js/materiais.js"></script>
 </body>
 
 </html>
