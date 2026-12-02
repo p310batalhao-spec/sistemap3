@@ -31,7 +31,8 @@ const overlay = document.getElementById('overlay-sidebar');
 // Opções fixas conhecidas (quando a coluna existir, vira <select>).
 const OPCOES_CATEGORIA = ['Aparelho de Som', 'Arma Branca', 'Cano de Escape', 'Materiais Diversos'];
 const OPCOES_LOCAL = ['CISP - Palmeira dos Índios', 'CISP - Maribondo', 'Fiel Depositário Civil', 'Guarda Civil Municipal de Palmeira dos Índios'];
-const OPCOES_SITUACAO = ['PROTOCOLADO-ESAJ', 'PENDENTE', 'ARQUIVADO', 'A DEVOLVER', 'DEVOLVIDO', 'FIEL DEPOSITÁRIO', 'EM TRÂNSITO', 'JULGADO-ESAJ', 'BAIXADO-ESAJ', 'SUSPENSO-ESAJ'];
+// Lista de status do processo — fica no campo STATUS ESAJ (não em SITUAÇÃO).
+const OPCOES_STATUS_ESAJ = ['PENDENTE', 'PROTOCOLADO-ESAJ', 'ARQUIVADO', 'JULGADO-ESAJ', 'BAIXADO-ESAJ', 'SUSPENSO-ESAJ', 'A DEVOLVER', 'DEVOLVIDO', 'FIEL DEPOSITÁRIO', 'EM TRÂNSITO'];
 
 // ====================================================================
 // LOGIN E RELÓGIO
@@ -288,8 +289,9 @@ function criarCampo(col, valor) {
         input = montarSelect(OPCOES_CATEGORIA, valor, 'Selecione a categoria');
     } else if (ehColunaLocal(col)) {
         input = montarSelect(OPCOES_LOCAL, valor, 'Selecione o local');
-    } else if (ehColunaSituacao(col)) {
-        input = montarSelect(OPCOES_SITUACAO, valor, 'Selecione a situação');
+    } else if (ehColunaStatusEsaj(col)) {
+        // A lista de status (PENDENTE, PROTOCOLADO, etc.) fica em STATUS ESAJ.
+        input = montarSelect(OPCOES_STATUS_ESAJ, valor, 'Selecione o status');
     } else if (ehColunaData(col)) {
         input = document.createElement('input');
         input.type = 'date';

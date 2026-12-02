@@ -847,7 +847,7 @@ function construirRegistrosMateriais(dadosMateriais, mapaAutores) {
             'LOCAL DA GUARDA DO MATERIAL': '',
             'DATA DE DEPÓSITO': dataOcor, // mesma data da ocorrência
             'ESAJ': '',
-            'STATUS ESAJ': '',
+            'STATUS ESAJ': 'PENDENTE', // todo material novo nasce PENDENTE (até o sync e-SAJ atualizar)
             'SITUAÇÃO': '',
             'DATA DEVOLUÇÃO/ DESTRUIÇÃO': '',
             'OBSERVAÇÕES': '',
