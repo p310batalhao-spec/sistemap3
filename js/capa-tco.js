@@ -7,7 +7,36 @@
     'use strict';
 
     const OPM = '17'; // 10º BPM (fixo por enquanto)
+    const BACKEND = 'http://127.0.0.1:5057';
     let TCOS = [];
+    let CAPA_CAD_VISAO = ''; // visão TCO do CAD (COM imagens) para a impressão
+
+    // Visão TCO do CAD (com imagens) pelo número do boletim:
+    // consulta por número -> hashTco -> boletim-html modo=tco.
+    async function obterVisaoCadTco(boletim) {
+        const num = String(boletim || '').replace(/\D/g, '');
+        if (!num) return '';
+        try {
+            const r1 = await fetch(BACKEND + '/cad/consulta-ocorrencias', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ modo: 'numero', boletim: num })
+            });
+            if (!r1.ok) return '';
+            const j1 = await r1.json();
+            const ocs = (j1 && j1.ocorrencias) || [];
+            if (!ocs.length) return '';
+            const oc = ocs.find(o => String(o.numero || '').replace(/\D/g, '') === num) || ocs[0];
+            const hasht = oc.hashTco || '';
+            if (!hasht) return ''; // sem TCO no CAD (não tem visão TCO com imagens)
+            const r2 = await fetch(BACKEND + '/cad/boletim-html', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ hash: hasht, modo: 'tco', scSession: j1.scSession || '', scInit: j1.scInit || '' })
+            });
+            if (!r2.ok) return '';
+            const j2 = await r2.json();
+            return (j2 && j2.ok !== false && j2.html) ? j2.html : '';
+        } catch (e) { return ''; }
+    }
 
     const $ = (id) => document.getElementById(id);
 
@@ -241,6 +270,7 @@
         }
         const dv = extrairDadosVisao(CAPA_VISAO_HTML);
         const comarcaInfo = (window.ComarcasAL ? ComarcasAL.resolver(t.cidade) : { comarca: '', orgao: '', endereco: '' });
+        const artigoSugerido = (window.ArtigosTCO ? ArtigosTCO.sugerir(dv.natureza, dv.lei) : '');
 
         // monta o formulário
         cont.innerHTML = '';
@@ -273,7 +303,7 @@
         f('Autor do Fato', 'cp-autor', dv.autor, { auto: true, full: true });
         f('Vítima', 'cp-vitima', dv.vitima, { auto: true, full: true, hint: 'automático se houver na visão' });
         f('Natureza do Fato', 'cp-natureza', dv.natureza, { auto: true, full: true });
-        f('Artigo (tipificação)', 'cp-artigo', 'sugerindo pela IA…', { auto: true, full: true, hint: 'sugestão da IA pela natureza — edite se necessário' });
+        f('Artigo (tipificação)', 'cp-artigo', artigoSugerido, { auto: true, full: true, hint: 'identificado pela tipificação — edite se necessário' });
         f('Comarca', 'cp-comarca', comarcaInfo.comarca || '', { auto: true, hint: comarcaInfo.comarca ? '' : 'cidade não mapeada — informe a comarca' });
         f('Destinatário (órgão/juízo)', 'cp-orgao', comarcaInfo.orgao || '', { auto: true });
         f('Endereço do destinatário', 'cp-endereco', comarcaInfo.endereco || '', { full: true, hint: 'automático quando conhecido — edite/complete' });
@@ -298,11 +328,18 @@
             }
         } catch (e) { /* opcional */ }
 
-        // artigo via IA
-        try {
-            const ra = await P3AtualizadorLocal.pmalArtigoIa(dv.natureza, dv.lei);
-            $('cp-artigo').value = (ra && ra.ok && ra.artigo) ? ra.artigo : '';
-        } catch (e) { $('cp-artigo').value = ''; }
+        // Visão TCO do CAD (com imagens) para a impressão — em segundo plano.
+        CAPA_CAD_VISAO = '';
+        const stDiv = document.createElement('div');
+        stDiv.className = 'ct-f full'; stDiv.innerHTML = '<div class="hint" id="cp-cadvisao-st">⏳ Buscando a visão TCO do CAD (com imagens) para anexar na impressão…</div>';
+        cont.appendChild(stDiv);
+        obterVisaoCadTco(t.numero || t.id).then(function (html) {
+            CAPA_CAD_VISAO = html || '';
+            const el = $('cp-cadvisao-st');
+            if (el) el.innerHTML = CAPA_CAD_VISAO
+                ? '✅ Visão TCO do CAD (com imagens) pronta — será anexada após a capa.'
+                : '⚠️ Não encontrei a visão TCO no CAD (com imagens). Será anexada a visão do PMAL (sem imagens). Verifique o acesso ao CAD.';
+        });
     }
 
     function valRadio(name) {
@@ -310,75 +347,90 @@
         return el ? el.value : 'NÃO';
     }
 
-    // Monta o HTML da CAPA (ofício pág.1 + dados pág.2) no formato do modelo.
+    function assinatura(nome, posto, quadro, mat, cargo, placeholder) {
+        const linha1 = nome
+            ? (nome + ' - ' + (posto ? posto + ' ' : '') + (quadro ? quadro + ' ' : '') + 'PM')
+            : (placeholder || '__________________________');
+        const linha2 = cargo + (mat ? (' - MAT. ' + mat) : '');
+        return '<div class="capa-assin"><div class="capa-assin-nome">' + linha1 + '</div><div>' + linha2 + '</div></div>';
+    }
+
+    // Monta o HTML da CAPA (ofício pág.1 + dados pág.2) idêntico ao modelo.
     function montarCapaHTML() {
         const g = (id) => ($(id) ? $(id).value : '');
         const oficio = g('cp-oficio'), cidadeData = g('cp-cidadedata'), num = g('cp-num'), ano = g('cp-ano');
         const autor = g('cp-autor'), vitima = g('cp-vitima'), natureza = g('cp-natureza'), artigo = g('cp-artigo');
-        const comarca = g('cp-comarca'), orgao = g('cp-orgao'), endereco = g('cp-endereco');
+        const orgao = g('cp-orgao'), endereco = g('cp-endereco');
         const material = valRadio('cp-material'), objeto = valRadio('cp-objeto');
         const custodia = g('cp-custodia'), responsavel = g('cp-responsavel');
         const audiencia = g('cp-audiencia'), anexos = g('cp-anexos');
         const cmdNome = g('cp-comandante-nome'), cmdPosto = g('cp-comandante-posto'), cmdMat = g('cp-comandante-mat');
         const ofcNome = g('cp-oficial-nome'), ofcPosto = g('cp-oficial-posto'), ofcMat = g('cp-oficial-mat');
-        const objetoHtml = objeto === 'SIM' ? '<b style="color:#c00">SIM</b>' : 'NÃO';
+        // Acompanha objeto: tabela = "( X ) SIM ( ) NÃO"; pág.2 = SIM vermelho/destaque.
+        const objCheck = objeto === 'SIM' ? '( X ) SIM (&nbsp;&nbsp;) NÃO' : '(&nbsp;&nbsp;) SIM ( X ) NÃO';
+        const objPag2 = objeto === 'SIM' ? '<b style="color:#c00;font-size:1.25em">SIM</b>' : 'NÃO';
 
         return ''
             + '<section class="capa-pagina">'
             + '  <div class="capa-cab">'
-            + '    <p>SECRETARIA DE ESTADO DA SEGURANÇA PÚBLICA</p>'
-            + '    <p>POLÍCIA MILITAR DE ALAGOAS</p>'
-            + '    <p>COMANDO DE POLICIAMENTO DA REGIÃO AGRESTE</p>'
-            + '    <p><b>10º BATALHÃO DE POLÍCIA MILITAR</b></p>'
-            + '  </div>'
-            + '  <p class="capa-oficio"><b>Ofício nº ' + (oficio || '____') + '/10º BPM</b></p>'
-            + '  <p>' + cidadeData + '</p>'
-            + '  <p style="margin-top:14px">À Sua Excelência o Senhor<br><b>JUIZ DE DIREITO</b><br>' + orgao + '<br>' + endereco + '</p>'
-            + '  <p style="margin-top:10px"><b>Assunto:</b> Remessa de Termo Circunstanciado de Ocorrência</p>'
+            + '    <div>SECRETARIA DE ESTADO DA SEGURANÇA PÚBLICA</div>'
+            + '    <div>POLÍCIA MILITAR DE ALAGOAS</div>'
+            + '    <div>10º BATALHÃO DE POLÍCIA MILITAR</div>'
+            + '    <div>P3 do 10º BATALHÃO DE POLÍCIA MILITAR</div>'
+            + '  </div><hr class="capa-hr">'
+            + '  <p>Ofício nº ' + (oficio || '____') + '/10º BPM</p>'
+            + '  <p style="text-align:right">' + cidadeData + '</p>'
+            + '  <p style="margin-top:16px">À Sua Excelência o Senhor</p>'
+            + '  <p>JUIZ DE DIREITO</p>'
+            + '  <p>' + orgao + '</p>'
+            + '  <p>' + endereco + '</p>'
+            + '  <p style="margin-top:14px"><b>Assunto:</b> Remessa de Termo Circunstanciado de Ocorrência</p>'
             + '  <p><b>Material Apreendido:</b> ' + material + '</p>'
-            + '  <p style="margin-top:12px">MM. Juiz,</p>'
+            + '  <p style="margin-top:16px">MM. Juiz,</p>'
             + '  <p style="text-align:justify">Saudando-o com cordialidade e seguindo as diretrizes do Provimento nº 15, datado de 02/09/2019, emitido pela Corregedoria-Geral da Justiça do Estado de Alagoas, informo a Vossa Excelência que estou encaminhando por meio do portal e-SAJ, o Termo Circunstanciado de Ocorrência listado abaixo, o qual foi realizado por nossa unidade policial militar.</p>'
-            + '  <table class="capa-tab"><thead><tr><th>ORDEM SEQUÊNCIA</th><th>AUTOR(A)</th><th>ARTIGO</th><th>ACOMPANHA OBJETO</th></tr></thead>'
-            + '    <tbody><tr><td>01</td><td>TCO Nº ' + num + ' — ' + autor + '</td><td>' + artigo + '</td><td>' + objetoHtml + '</td></tr></tbody></table>'
-            + '  <p style="margin-top:28px">Respeitosamente,</p>'
-            + '  <div class="capa-assin"><b>' + (cmdPosto ? (ofcAssin(cmdNome, cmdPosto)) : (cmdNome || '__________________________')) + '</b><br>Comandante da OPM' + (cmdMat ? (' - MAT. ' + cmdMat) : '') + '</div>'
+            + '  <table class="capa-tab"><thead><tr><th style="width:16%">ORDEM SEQUÊNCIA</th><th style="width:40%">AUTOR(A)</th><th style="width:22%">ARTIGO</th><th style="width:22%">ACOMPANHA OBJETO</th></tr></thead>'
+            + '    <tbody><tr><td>01</td><td>TCO Nº ' + num + ' ' + autor + '</td><td>' + artigo + '</td><td>' + objCheck + '</td></tr></tbody></table>'
+            + '  <p style="margin-top:34px">Respeitosamente,</p>'
+            + assinatura(cmdNome, cmdPosto, '', cmdMat, 'Comandante da OPM')
             + '</section>'
             + '<section class="capa-pagina">'
-            + '  <p><b>TERMO CIRCUNSTANCIADO DE OCORRÊNCIA nº ' + num + '/' + ano + '</b></p>'
+            + '  <p style="text-align:center;margin-bottom:18px"><b>TERMO CIRCUNSTANCIADO DE OCORRÊNCIA nº ' + num + '/' + ano + '</b></p>'
             + '  <p><b>OPM:</b> 10º BPM</p>'
-            + '  <p><b>Comarca:</b> ' + comarca + '</p>'
+            + '  <p><b>Comarca:</b> ' + orgao + '</p>'
             + '  <p><b>Autor do Fato:</b> ' + autor + '</p>'
             + '  <p><b>Vítima:</b> ' + vitima + '</p>'
             + '  <p><b>Natureza do Fato:</b> ' + natureza + '</p>'
             + '  <p><b>DA AUDIÊNCIA:</b> ' + audiencia + '</p>'
-            + '  <p><b>Acompanha Objeto:</b> ' + objetoHtml + '</p>'
+            + '  <p><b>Acompanha Objeto:</b> ' + objPag2 + '</p>'
             + '  <p><b>Local da Custódia:</b> ' + (custodia || '') + '</p>'
             + '  <p><b>Responsável pelo Local da Custódia:</b> ' + (responsavel || '') + '</p>'
             + '  <p><b>Anexo(s):</b> ' + anexos + '</p>'
-            + '  <p style="margin-top:28px">Respeitosamente,</p>'
-            + '  <div class="capa-assin"><b>' + (ofcNome ? ofcAssin(ofcNome, ofcPosto) : '__________________________') + '</b><br>Oficial Gestor do TCO' + (ofcMat ? (' - MAT. ' + ofcMat) : '') + '</div>'
+            + '  <p style="margin-top:34px">Respeitosamente,</p>'
+            + assinatura(ofcNome, ofcPosto, '', ofcMat, 'Oficial Gestor do TCO')
             + '</section>';
     }
-    function ofcAssin(nome, posto) { return (nome || '') + (posto ? (' - ' + posto) : ''); }
 
     function imprimirCapa() {
         const capa = montarCapaHTML();
+        const visao = CAPA_CAD_VISAO || CAPA_VISAO_HTML || '<p>(visão do TCO indisponível)</p>';
         const estilo = '<style>'
-            + '@page{size:A4;margin:18mm 16mm}'
-            + 'body{font-family:Arial,Helvetica,sans-serif;font-size:12pt;color:#000;line-height:1.5}'
+            + '@page{size:A4;margin:16mm 18mm}'
+            + 'body{font-family:"Times New Roman",Times,serif;font-size:12pt;color:#000;line-height:1.45}'
             + '.capa-pagina{page-break-after:always}'
-            + '.capa-cab{text-align:center;font-size:11pt;line-height:1.3;margin-bottom:18px}'
-            + '.capa-cab p{margin:0}'
-            + '.capa-oficio{margin-top:6px}'
-            + '.capa-tab{width:100%;border-collapse:collapse;margin:10px 0;font-size:10.5pt}'
-            + '.capa-tab th,.capa-tab td{border:1px solid #000;padding:6px 8px;text-align:center}'
-            + '.capa-assin{margin-top:6px}'
-            + 'p{margin:6px 0}'
+            + '.capa-cab{text-align:center;font-weight:bold;font-size:11pt;line-height:1.25}'
+            + '.capa-cab div{margin:0}'
+            + '.capa-hr{border:none;border-top:1px solid #000;margin:8px 0 14px}'
+            + '.capa-tab{width:100%;border-collapse:collapse;margin:12px 0;font-size:11pt}'
+            + '.capa-tab th{font-weight:bold;text-align:center;padding:4px 6px;vertical-align:bottom}'
+            + '.capa-tab td{text-align:center;padding:6px 6px;vertical-align:top}'
+            + '.capa-assin{text-align:center;margin-top:4px}'
+            + '.capa-assin-nome{font-weight:bold}'
+            + 'p{margin:7px 0}'
             + '</style>';
         const doc = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Capa TCO ' + (CAPA_T ? (CAPA_T.numero || CAPA_T.id) : '') + '</title>' + estilo + '</head><body>'
             + capa
             + '<div style="page-break-before:always"></div>'
-            + (CAPA_VISAO_HTML || '<p>(visão do TCO indisponível)</p>')
+            + visao
             + '</body></html>';
         const ifr = $('ct-print-frame');
         const blob = new Blob([doc], { type: 'text/html;charset=utf-8' });
