@@ -790,6 +790,127 @@ function converterEnvolvidosParaBufferPessoa(dadosCad) {
     });
 }
 
+// ── MATERIAIS APREENDIDOS (objetos) → planilha "PLAN DADOS COMPLETOS"
+// (Google Sheets via cfg.gas.MATERIAIS). Diferente das outras grades,
+// NÃO vai pro Firebase: vai direto pra planilha de materiais do 10º BPM.
+// Roda por ÚLTIMO no sync (pedido explícito do usuário).
+
+// boletim -> dados do AUTOR (nome/cpf/rg/telefone/endereço), a partir dos
+// envolvidos JÁ buscados nesta mesma sincronização (não refaz busca).
+function _mapaAutoresPorBoletim_(dadosEnvolvidos) {
+    const mapa = {};
+    (dadosEnvolvidos || []).forEach(function (it) {
+        if (!it.BOLETIM) return;
+        if ((it.ENVOLVIMENTO || '').toUpperCase().trim() !== 'AUTOR') return;
+        const b = String(it.BOLETIM).replace(/\D/g, '');
+        if (mapa[b]) return; // mantém o 1º autor do boletim
+        mapa[b] = {
+            NOME: it.NOME || '', CPF: it.CPF || '', RG: it.RG || '',
+            TELEFONE: it.TELEFONE || '', ENDERECO: it.ENDERECO_ENVOLVIDO || '',
+        };
+    });
+    return mapa;
+}
+
+// Concatena a descrição do material na ordem pedida: marca, modelo, nº da
+// nota fiscal, data da nota fiscal, descrição do material, cor, observações
+// (pula vazios / "---").
+function _descricaoMaterial_(it) {
+    const partes = [];
+    const add = function (rot, v) {
+        v = (v || '').toString().trim();
+        if (v && v !== '---') partes.push(rot ? rot + ': ' + v : v);
+    };
+    add('Marca', it.MARCA);
+    add('Modelo', it.MODELO);
+    add('Nota Fiscal', it.NUM_NOTA);
+    add('Data NF', it.DATA_NOTA);
+    add('', it.DESCRICAO_MATERIAL);
+    add('Cor', it.COR);
+    add('Obs', it.OBSERVACAO);
+    return partes.join(' | ');
+}
+
+// grade de materiais (objetos) + mapa de autores -> registros no formato
+// das 23 colunas da planilha "PLAN DADOS COMPLETOS". Os campos que ainda
+// não temos origem automática ficam em branco (serão trabalhados depois).
+function construirRegistrosMateriais(dadosMateriais, mapaAutores) {
+    return (dadosMateriais || []).filter(function (it) { return it.BOLETIM; }).map(function (it) {
+        const b = String(it.BOLETIM).replace(/\D/g, '');
+        const dataOcor = _dividirDataHoraCad_(it.DATA).data;
+        const autor = mapaAutores[b] || {};
+        return {
+            'N° OCORRÊNCIA': b,
+            'DATA OCORRENCIA': dataOcor,
+            'CATEGORIA': '',
+            'DESCRIÇÃO': _descricaoMaterial_(it),
+            'LOCAL DA GUARDA DO MATERIAL': '',
+            'DATA DE DEPÓSITO': dataOcor, // mesma data da ocorrência
+            'ESAJ': '',
+            'STATUS ESAJ': '',
+            'SITUAÇÃO': '',
+            'DATA DEVOLUÇÃO/ DESTRUIÇÃO': '',
+            'OBSERVAÇÕES': '',
+            'PETIÇÃO INTERMEDIÁRIA': '',
+            'QUANT DIAS TOTAL': '',
+            'CIDADE DO FATO': it.CIDADE || '',
+            'COMARCA': '',
+            'TIPICIDADE GERAL': it.TIPIFICACAO_GERAL || '',
+            'AUTOR': autor.NOME || '',
+            'CPF': autor.CPF || '',
+            'RG': autor.RG || '',
+            'TELEFONE': autor.TELEFONE || '',
+            'ENDEREÇO DO ENVOLVIDO': autor.ENDERECO || '',
+            'PETICIONADOR': '',
+        };
+    });
+}
+
+// Grava os materiais na planilha (Apps Script, action=create), pulando os
+// que já existem (dedup por N° OCORRÊNCIA + DESCRIÇÃO) pra não duplicar
+// numa nova execução do sync.
+async function _gravarMateriaisNaPlanilha_(registros, statusFn) {
+    if (!registros.length) return { criados: 0, pulados: 0 };
+    const cfg = await P3.loadUnidadeConfig();
+    const url = cfg && cfg.gas && cfg.gas.MATERIAIS;
+    if (!url) throw new Error('URL do Apps Script de materiais (cfg.gas.MATERIAIS) não configurada.');
+
+    const chaveDe = function (reg) {
+        return String(reg['N° OCORRÊNCIA'] || '').replace(/\D/g, '') + '||' + String(reg['DESCRIÇÃO'] || '').trim();
+    };
+
+    // Lê o que já existe pra não duplicar (se a leitura falhar, grava tudo).
+    const existentes = new Set();
+    try {
+        const r = await fetch(url + '?action=read');
+        const atuais = await r.json();
+        if (Array.isArray(atuais)) atuais.forEach(function (m) { existentes.add(chaveDe(m)); });
+    } catch (e) { /* segue sem dedup */ }
+
+    let criados = 0, pulados = 0;
+    for (let i = 0; i < registros.length; i++) {
+        const reg = registros[i];
+        const chave = chaveDe(reg);
+        if (existentes.has(chave)) { pulados++; continue; }
+        if (statusFn) statusFn(`💾 Materiais: gravando ${i + 1}/${registros.length}…`);
+        const params = new URLSearchParams();
+        Object.keys(reg).forEach(function (k) { params.append(k, reg[k]); });
+        params.append('ID', 'CAD' + String(reg['N° OCORRÊNCIA']) + '-' + (Date.now() + i));
+        try {
+            await fetch(url + '?action=create', {
+                method: 'POST', mode: 'cors',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: params.toString(),
+            });
+            criados++;
+            existentes.add(chave);
+        } catch (e) {
+            console.warn('[materiais] falha ao gravar boletim ' + reg['N° OCORRÊNCIA'] + ':', e.message);
+        }
+    }
+    return { criados: criados, pulados: pulados };
+}
+
 // Orquestra as 4 buscas + 5 gravações (geral, autor, pessoa, arma,
 // droga) em sequência — sequencial de propósito, não Promise.all: cada
 // busca no CAD usa a MESMA sessão (LockService do lado do Apps Script já
@@ -852,6 +973,18 @@ async function sincronizarDiretoDoCad(dataIni, dataFim, statusFn) {
     await sincronizarBufferComNuvem('droga', bufDrogas, unidadeRelatorioAutor, status);
     resumo.push(`Drogas: ${bufDrogas.length}${respDrogas.truncado ? ' (parcial — ' + respDrogas.motivoTruncamento + ')' : ''}`);
 
+    // ── POR ÚLTIMO: materiais apreendidos (objetos) → planilha de
+    // materiais (Google Sheets). Reusa os envolvidos já buscados acima
+    // (respEnv) pra preencher autor/cpf/rg/telefone/endereço por boletim.
+    status('⏳ Buscando materiais apreendidos no CAD…');
+    const respMat = await _buscarGradeCadComRetomada_('materiais', dataIni, dataFim, status);
+    if (respMat.ok === false) throw new Error('Materiais: ' + (respMat.erro || 'falha desconhecida'));
+    const mapaAutores = _mapaAutoresPorBoletim_(respEnv.dados);
+    const registrosMat = construirRegistrosMateriais(respMat.dados, mapaAutores);
+    status(`💾 Gravando ${registrosMat.length} material(is) na planilha…`);
+    const rMat = await _gravarMateriaisNaPlanilha_(registrosMat, status);
+    resumo.push(`Materiais: ${registrosMat.length} (${rMat.criados} novo(s), ${rMat.pulados} já existia(m))${respMat.truncado ? ' (parcial — ' + respMat.motivoTruncamento + ')' : ''}`);
+
     return resumo;
 }
 
@@ -873,7 +1006,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const dataFim = document.getElementById('sync-cad-data-fim').value;
         const statusEl = document.getElementById('sync-cad-status');
         if (!dataIni || !dataFim) { alert('Escolha a data inicial e final do período.'); return; }
-        if (!confirm(`Buscar e sincronizar automaticamente ocorrências/envolvidos/armas/drogas do CAD entre ${dataIni} e ${dataFim}? Isso pode levar alguns minutos.`)) return;
+        if (!confirm(`Buscar e sincronizar automaticamente ocorrências/envolvidos/armas/drogas/materiais do CAD entre ${dataIni} e ${dataFim}? Isso pode levar alguns minutos.`)) return;
 
         btnCad.disabled = true;
         const textoOriginal = btnCad.innerText;

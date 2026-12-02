@@ -57,11 +57,6 @@
                     <label for="filtro-tipo">Filtrar por:</label>
                     <select id="filtro-tipo">
                         <option value="">Selecione o campo</option>
-                        <option value="N° DO BOU">N° BOU</option>
-                        <option value="DATA">Data</option>
-                        <option value="CATEGORIA">Categoria</option>
-                        <option value="STATUS">Status</option>
-                        <option value="LOCAL">Local</option>
                     </select>
 
                     <input type="text" id="filtro-valor-text" placeholder="Digite o valor...">
@@ -88,18 +83,7 @@
                 <div class="tabela-container">
                     <table id="tabela-materiais">
                         <thead>
-                            <tr>
-                                <th>IDMaterial</th>
-                                <th>N° DO BOU</th>
-                                <th>DATA</th>
-                                <th>CATEGORIA</th>
-                                <th>DESCRIÇÃO</th>
-                                <th>LOCAL DO DEPÓSITO</th>
-                                <th>DATA DE DEPOSITO</th>
-                                <th>ESAJ</th>
-                                <th>STATUS</th>
-                                <th>AÇÕES</th>
-                            </tr>
+                            <tr id="tabela-head-row"></tr>
                         </thead>
                         <tbody>
                         </tbody>
@@ -114,66 +98,9 @@
 
                 <input type="hidden" id="form-id" name="ID">
 
-                <div class="formulario-scroll">
-                    <div class="formulario">
-                        <p>N° DO BOU</p>
-                        <input type="text" name="N° DO BOU" id="bou" required>
-                    </div>
-                    <div class="formulario">
-                        <p>DATA</p>
-                        <input type="date" name="DATA" id="data">
-                    </div>
-                    <div class="formulario">
-                        <p>CATEGORIA</p>
-                        <select name="CATEGORIA" id="categoria">
-                            <option value="">Selecione a categoria</option>
-                            <option value="Aparelho de Som">Aparelho de Som</option>
-                            <option value="Arma Branca">Arma Branca</option>
-                            <option value="Cano de Escape">Cano de Escape</option>
-                            <option value="Materiais Diversos">Materiais Diversos</option>
-                        </select>
-                    </div>
-                    <div class="formulario">
-                        <p>DESCRIÇÃO</p>
-                        <input type="text" name="DESCRIÇÃO" id="descricao">
-                    </div>
-                    <div class="formulario">
-                        <p>LOCAL DO DEPÓSITO</p>
-                        <select name="localdeposito" id="localdeposito">
-                            <option value="">Selecione o local</option>
-                            <option value="CISP - Palmeira dos Índios">CISP - Palmeira dos Índios</option>
-                            <option value="CISP - Maribondo">CISP - Maribondo</option>
-                            <option value="Fiel Depositário Civil">Fiel Depositário Civil</option>
-                            <option value="Guarda Civil Municipal de Palmeira dos Índios">Guarda Civil Municipal de
-                                Palmeira dos Índios</option>
-                        </select>
-
-                    </div>
-                    <div class="formulario">
-                        <p>DATA DE DEPOSITO</p>
-                        <input type="date" name="DATA DE DEPOSITO" id="data-deposito">
-                    </div>
-                    <div class="formulario">
-                        <p>ESAJ</p>
-                        <input type="text" name="ESAJ" id="esaj">
-                    </div>
-                    <div class="formulario">
-                        <p>STATUS</p>
-                        <select name="STATUS" id="status">
-                            <option value="">Selecione o status</option>
-                            <option value="PROTOCOLADO-ESAJ">PROTOCOLADO</option>
-                            <option value="PENDENTE">PENDENTE</option>
-                            <option value="ARQUIVADO">ARQUIVADO</option>
-                            <option value="A DEVOLVER">A DEVOLVER</option>
-                            <option value="DEVOLVIDO">DEVOLVIDO</option>
-                            <option value="FIEL DEPOSITÁRIO">FIEL DEPOSITÁRIO</option>
-                            <option value="EM TRÂNSITO">EM TRÂNSITO</option>
-                            <option value="JULGADO-ESAJ">JULGADO-ESAJ</option>
-                            <option value="BAIXADO-ESAJ">BAIXADO-ESAJ</option>
-                            <option value="SUSPENSO-ESAJ">SUSPENSO-ESAJ</option>
-                        </select>
-                    </div>
-                </div><!--termina formulario-scroll-->
+                <!-- Campos gerados dinamicamente a partir das colunas que o
+                     Apps Script da unidade retorna (ver js/materiais.js). -->
+                <div class="formulario-scroll" id="form-campos"></div><!--termina formulario-scroll-->
                 <button type="submit" id="btn-salvar-form" class="btn-salvar-evento"
                     style="width: 100%; padding: 15px; margin-top: 20px;">
                     SALVAR DADOS
