@@ -14,7 +14,12 @@
     <link rel="shortcut icon" href="../img/favicon.ico" type="image/x-icon">
     <style>
         /* ====== Materiais — layout "Painel Compacto" (só o conteúdo) ====== */
-        .mt-wrap { max-width: 1280px; margin: 0 auto; padding: 4px 2px 40px; }
+        /* <main> é item flex do shell (.pagecomplete). Sem min-width:0 a
+           tabela larga (23 colunas) empurra o conteúdo além da janela em
+           vez de rolar dentro do cartão. */
+        .pagecomplete > main { min-width: 0; max-width: 100%; overflow-x: hidden; }
+        .mt-wrap { max-width: 100%; margin: 0 auto; padding: 4px 2px 40px; min-width: 0; }
+        .mt-kpis, .mt-bar, .mt-grid { max-width: 100%; }
         .mt-head { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
         .mt-title { font: 800 1.3rem 'Inter', sans-serif; margin: 0; color: var(--p3-text); }
         .mt-sub { color: var(--p3-text-muted); font-size: .84rem; margin: 2px 0 0; }
