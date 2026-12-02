@@ -152,6 +152,11 @@
                 if (resp.status === 404) return { ok: false, erro: 'Atualize o executável do Sistema P3.' };
                 return resp.json();
             }
+            async function pmalArtigoIa(natureza, lei) {
+                const resp = await fetch(`${URL_BASE}/pmal/artigo-ia?natureza=${encodeURIComponent(natureza || '')}&lei=${encodeURIComponent(lei || '')}`);
+                if (resp.status === 404) return { ok: false, erro: 'Atualize o executável do Sistema P3.' };
+                return resp.json();
+            }
 
             // Consulta Integrada de Pessoas (page/consulta-pessoa.html) — ver
             // rota /pessoa/consultar em tools/atualizador-local/app.py.
@@ -613,6 +618,7 @@
                 pmalTcos: pmalTcos,
                 pmalTcoVisao: pmalTcoVisao,
                 pmalBuscaPessoa: pmalBuscaPessoa,
+                pmalArtigoIa: pmalArtigoIa,
                 consultarPessoaStream: consultarPessoaStream,
                 ocorrenciaDetalhe: ocorrenciaDetalhe,
                 buscarPessoaPorNome: buscarPessoaPorNome,

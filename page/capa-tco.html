@@ -42,6 +42,24 @@
         .ct-msg { font-size: .85rem; padding: 14px 4px; color: var(--p3-text-muted); }
         .ct-msg.erro { color: var(--p3-danger); }
 
+        /* Modal capa (formulário) */
+        #ct-capa-modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 9350; align-items: center; justify-content: center; padding: 18px; }
+        #ct-capa-modal.aberto { display: flex; }
+        .ct-capa-box { background: var(--p3-surface); border-radius: 12px; width: 100%; max-width: 760px; max-height: 92vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 16px 48px rgba(0,0,0,.4); }
+        .ct-capa-body { overflow: auto; padding: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
+        .ct-f { display: flex; flex-direction: column; gap: 4px; }
+        .ct-f.full { grid-column: 1 / -1; }
+        .ct-f label { font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--p3-text-muted); }
+        .ct-f input, .ct-f textarea, .ct-f select { padding: 8px 10px; border: 1px solid var(--p3-border); border-radius: 7px; background: var(--p3-bg); color: var(--p3-text); font: 500 .85rem 'Inter', sans-serif; }
+        .ct-f textarea { resize: vertical; min-height: 44px; }
+        .ct-f .hint { font-size: .66rem; color: var(--p3-text-muted); }
+        .ct-f .auto { color: var(--p3-success); font-weight: 700; }
+        .ct-radio { display: flex; gap: 14px; align-items: center; padding: 6px 0; font-size: .85rem; }
+        .ct-pessoa-lista { border: 1px solid var(--p3-border); border-radius: 7px; margin-top: 2px; max-height: 150px; overflow: auto; background: var(--p3-surface); display: none; }
+        .ct-pessoa-lista.on { display: block; }
+        .ct-pessoa-item { padding: 7px 10px; font-size: .78rem; cursor: pointer; border-bottom: 1px solid var(--p3-border); }
+        .ct-pessoa-item:hover { background: var(--p3-blue-100); }
+
         /* Modal visão TCO */
         #ct-modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 9300; align-items: center; justify-content: center; padding: 18px; }
         #ct-modal.aberto { display: flex; }
@@ -113,8 +131,24 @@
         </div>
     </div>
 
+    <!-- Modal capa (formulário) -->
+    <div id="ct-capa-modal">
+        <div class="ct-capa-box">
+            <div class="ct-modal-head">
+                <span>📄 Gerar capa — TCO Nº <span id="ct-capa-num"></span></span>
+                <button type="button" class="fechar" id="ct-capa-fechar">✕</button>
+            </div>
+            <div class="ct-capa-body" id="ct-capa-campos"></div>
+            <div class="ct-modal-acoes">
+                <button type="button" class="ct-btn primary" id="ct-capa-imprimir">🖨 Gerar e imprimir (capa + visão)</button>
+                <button type="button" class="ct-btn ghost" id="ct-capa-cancelar">Cancelar</button>
+            </div>
+        </div>
+    </div>
+
     <iframe id="ct-print-frame" style="position:fixed;right:0;bottom:0;width:0;height:0;border:0" title="impressão"></iframe>
 
+    <script src="../js/comarcas-al.js"></script>
     <script src="../js/capa-tco.js"></script>
 </body>
 
