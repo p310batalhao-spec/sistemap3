@@ -39,8 +39,15 @@
         #tabela-tcos { width: 100%; border-collapse: collapse; font-size: .8rem; color: var(--p3-text); }
         #tabela-tcos thead th { background: var(--p3-bg); color: var(--p3-text-muted); text-align: left; padding: 10px 11px;
             font-weight: 700; font-size: .66rem; text-transform: uppercase; letter-spacing: .04em; border-bottom: 2px solid var(--p3-border); position: sticky; top: 0; white-space: nowrap; z-index: 1; }
-        #tabela-tcos tbody td { padding: 9px 11px; border-bottom: 1px solid var(--p3-border); vertical-align: top; max-width: 230px; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+        #tabela-tcos tbody td { padding: 9px 11px; border-bottom: 1px solid var(--p3-border); vertical-align: top; max-width: 230px; white-space: normal; overflow-wrap: break-word; }
         #tabela-tcos tbody td.ct-acoes { white-space: nowrap; max-width: none; }
+        /* colunas que não devem quebrar e precisam de espaço para o conteúdo */
+        #tabela-tcos th[data-col="DATA"], #tabela-tcos td[data-col="DATA"],
+        #tabela-tcos th[data-col="Data Envio"], #tabela-tcos td[data-col="Data Envio"],
+        #tabela-tcos th[data-col="DATA ENVIO"], #tabela-tcos td[data-col="DATA ENVIO"] { white-space: nowrap; min-width: 92px; max-width: none; }
+        #tabela-tcos th[data-col="E-SAJ"], #tabela-tcos td[data-col="E-SAJ"] { white-space: nowrap; min-width: 180px; max-width: none; }
+        /* observação um pouco maior */
+        #tabela-tcos th[data-col="OBS:"], #tabela-tcos td[data-col="OBS:"] { min-width: 180px; max-width: 320px; }
         #tabela-tcos tbody tr:nth-child(even) { background: var(--p3-bg); }
         #tabela-tcos tbody tr:hover { background: var(--p3-blue-100); }
         #tabela-tcos tbody td a { color: var(--p3-blue-700); font-weight: 700; }

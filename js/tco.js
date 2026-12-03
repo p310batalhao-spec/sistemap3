@@ -115,7 +115,7 @@
     function montarCabecalho() {
         const tr = $('ct-head-row'); if (!tr) return;
         tr.innerHTML = '<th>AÇÕES</th>';
-        colunasOrdenadas().forEach(col => { const th = document.createElement('th'); th.textContent = col; tr.appendChild(th); });
+        colunasOrdenadas().forEach(col => { const th = document.createElement('th'); th.textContent = col; th.setAttribute('data-col', col); tr.appendChild(th); });
     }
     function montarFiltroCampos() {
         const sel = $('ct-filtro-campo'); if (!sel) return;
@@ -167,6 +167,7 @@
 
             cols.forEach(function (col) {
                 const td = tr.insertCell();
+                td.setAttribute('data-col', col);
                 const valor = item[col] != null ? item[col] : '';
                 if (ehColunaStatus(col)) td.innerHTML = cardStatusHTML(valor);
                 else if (ehColunaEsaj(col) && valor) {
