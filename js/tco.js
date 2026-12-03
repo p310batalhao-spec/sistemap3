@@ -1,716 +1,431 @@
 // ====================================================================
-// CONFIGURAÇÃO — URL do Web App do Apps Script (planilha TCO GERAL)
+// TCO — planilha "TCO GERAL" (tabela estilo materiais) + Geração de Capa.
 // ====================================================================
-let APPS_SCRIPT_TCO_URL = null; // definido em runtime a partir da unidade do usuário logado (ver js/core/session.js)
+// Tabela dinâmica da planilha (cfg.gas.TCO -> getTCO): 1ª coluna AÇÕES,
+// 2ª o STATUS (coluna "Movimentação" = status processual/e-SAJ) como card
+// colorido, ID oculto, demais colunas na ordem da planilha. CRUD completo
+// (upsertTCO/updateTCO/deleteTCO), filtro dinâmico + período, e "Gerar
+// capa" por linha (módulo compartilhado CapaTCO/capa-core.js). Exclusivo
+// do 10º BPM para a parte de capa (resolve o TCO no PMAL pelo Nº).
+(function () {
+    'use strict';
 
-var dadosTCO = [];  // var garante acesso via window.dadosTCO de outros scripts
+    const OPM = '17';
+    const BACKEND = 'http://127.0.0.1:5057';
 
-// ====================================================================
-// RELÓGIO E LOGIN
-// ====================================================================
-function atualizarRelogio() {
-    const agora = new Date();
-    const el = document.getElementById('relogio');
-    if (el) el.innerHTML =
-        agora.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: 'long', year: 'numeric' }) +
-        '<br>' + agora.toLocaleTimeString('pt-BR');
-}
+    let GAS_TCO = null;
+    let LINHAS = [];
+    let COLUNAS = [];
+    let PK = 'ID';
+    let COL_STATUS = 'Movimentação';
+    let COL_DATA = 'DATA';
+    let CHAVE = 'Nº Ocorrência';
+    let filtrados = null;
+    let PMAL_POR_NUMERO = {};
+    let EDIT_ROW = null;
+    let eh10bpm = false;
 
-function checkLogin() {
-    const grad = localStorage.getItem('userGraduacao');
-    const nome = localStorage.getItem('userNomeGuerra');
-    const userEl = document.getElementById('user-info');
-    if (grad && nome && userEl) {
-        userEl.innerHTML = `<p>Bem Vindo:</p><p class="user-nome">${grad} ${nome}</p>`;
-    } else {
-        window.location.href = '../page/login.html';
+    const $ = (id) => document.getElementById(id);
+    function norm(s) { return String(s || '').trim().toUpperCase(); }
+    function soDig(s) { return String(s || '').replace(/\D/g, ''); }
+    function setMsg(txt, erro) { const el = $('ct-msg'); if (!el) return; el.innerHTML = txt || ''; el.classList.toggle('erro', !!erro); }
+    function setStatus(txt) { const el = $('ct-status'); if (el) el.textContent = txt || ''; }
+
+    async function localDisponivel() {
+        try { return (typeof P3AtualizadorLocal !== 'undefined') && await P3AtualizadorLocal.disponivel(); }
+        catch (e) { return false; }
     }
-}
+    function parseDataBR(str) {
+        if (!str) return null;
+        const s = String(str).trim();
+        let m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+        if (m) return new Date(+m[3], +m[2] - 1, +m[1]);
+        m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+        const d = new Date(s); return isNaN(d) ? null : d;
+    }
 
-// ====================================================================
-// ÚLTIMA SINCRONIZAÇÃO (agora via localStorage)
-// ====================================================================
-function exibirUltimaSincronizacao() {
-    const el = document.getElementById('ultima-sincronizacao');
-    if (!el) return;
-    const salvo = localStorage.getItem('tco_ultima_sync');
-    if (salvo) {
+    // ── carregar planilha (getTCO) ────────────────────────────────
+    async function carregarPlanilha() {
+        const btn = $('ct-btn-atualizar');
+        if (btn) { btn.disabled = true; btn.textContent = 'Atualizando…'; }
+        setMsg('Carregando a planilha TCO GERAL…');
         try {
-            const d = JSON.parse(salvo);
-            el.innerHTML = `🔄 Última sincronização: <b>${d.data}</b>` +
-                (d.atualizados !== undefined ? ` — ${d.atualizados} atualizados` : '') +
-                (d.naoEncontrados !== undefined ? `, ${d.naoEncontrados} não encontrados` : '');
-        } catch {
-            el.textContent = `🔄 Última sincronização: ${salvo}`;
-        }
-    } else {
-        el.textContent = '🔄 Última sincronização: nunca realizada';
-    }
-}
+            const r = await fetch(GAS_TCO + '?action=getTCO');
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            const data = await r.json();
+            if (data && data.status === 'error') throw new Error(data.message);
+            LINHAS = Array.isArray(data) ? data : [];
 
-function registrarSincronizacao(atualizados, naoEncontrados, origem) {
-    const dados = {
-        data: new Date().toLocaleString('pt-BR', { timeZone: 'America/Maceio' }),
-        atualizados: atualizados || 0,
-        naoEncontrados: naoEncontrados || 0,
-        origem: origem || 'manual'
-    };
-    localStorage.setItem('tco_ultima_sync', JSON.stringify(dados));
-    exibirUltimaSincronizacao();
-}
-
-// ====================================================================
-// CARREGAR DADOS DO GOOGLE SHEETS
-// ====================================================================
-async function loadTCO() {
-    const msgCarregamento = document.getElementById('mensagem-carregamento');
-    if (msgCarregamento) msgCarregamento.style.display = 'block';
-
-    const skeletons = document.getElementById('lista-skeletons');
-    if (skeletons) skeletons.style.display = 'block';
-
-    try {
-        const res = await fetch(`${APPS_SCRIPT_TCO_URL}?action=getTCO`, { redirect: 'follow' });
-        const json = await res.json();
-
-        // CORREÇÃO: em vez de falhar silenciosamente, exibe mensagem de erro visível
-        if (!Array.isArray(json)) {
-            console.error('Resposta inesperada ao carregar TCO:', json);
-            const lista = document.getElementById('lista-tco');
-            if (lista) {
-                lista.innerHTML = `
-                    <div style="text-align:center; padding:2rem 1rem; color:#991b1b;
-                                background:#fee2e2; border-radius:8px; margin-top:.5rem;">
-                        <strong>⚠️ Erro ao carregar dados da planilha.</strong><br>
-                        <small style="color:#7f1d1d;">
-                            ${json?.message || 'Resposta inválida da API. Verifique se o doGet foi publicado no Apps Script.'}
-                        </small>
-                    </div>`;
+            let colunas = [];
+            try {
+                const rh = await fetch(GAS_TCO + '?action=headersTCO');
+                const jh = await rh.json();
+                if (jh && Array.isArray(jh.headers)) colunas = jh.headers.filter(c => String(c).trim() !== '');
+            } catch (e) { /* fallback */ }
+            if (!colunas.length) {
+                let melhor = {};
+                LINHAS.forEach(l => { if (Object.keys(l).length > Object.keys(melhor).length) melhor = l; });
+                colunas = Object.keys(melhor).filter(c => c !== '_origem');
             }
-            atualizarContadores([]);
-            return;
-        }
+            definirMetadados(colunas);
 
-        // Ordena por DATA decrescente
-        const parseTCODate = str => {
-            if (!str) return 0;
-            str = str.toString().trim();
-            if (/^\d{2}\/\d{2}\/\d{4}/.test(str)) {
-                const [d, m, a] = str.split('/');
-                return new Date(`${a}-${m}-${d}T00:00:00Z`).getTime() || 0;
+            if (COL_DATA) {
+                LINHAS.sort((a, b) => {
+                    const da = parseDataBR(a[COL_DATA]), db = parseDataBR(b[COL_DATA]);
+                    return (db ? db.getTime() : 0) - (da ? da.getTime() : 0);
+                });
             }
-            const t = new Date(str).getTime();
-            return isNaN(t) ? 0 : t;
-        };
 
-        dadosTCO = json.sort((a, b) => parseTCODate(b['DATA']) - parseTCODate(a['DATA']));
-
-        renderTable(dadosTCO);
-        atualizarContadores(dadosTCO);
-
-    } catch (err) {
-        console.error('Erro ao carregar TCO:', err);
-        const lista = document.getElementById('lista-tco');
-        if (lista) {
-            lista.innerHTML = `
-                <div style="text-align:center; padding:2rem 1rem; color:#991b1b;
-                            background:#fee2e2; border-radius:8px; margin-top:.5rem;">
-                    <strong>⚠️ Falha de conexão com a API.</strong><br>
-                    <small style="color:#7f1d1d;">${err.message}</small>
-                </div>`;
+            montarCabecalho();
+            montarFiltroCampos();
+            filtrados = null;
+            renderTabela(LINHAS);
+            atualizarCards();
+            setStatus(LINHAS.length + ' TCO(s)');
+            setMsg(LINHAS.length ? '' : 'Nenhum TCO na planilha ainda. Sincronize o Cadastro de Ocorrências (CAD) para popular os pendentes.');
+        } catch (e) {
+            setMsg('Falha ao carregar a planilha TCO GERAL: ' + (e && e.message || e), true);
+        } finally {
+            if (btn) { btn.disabled = false; btn.textContent = '🔄 Atualizar'; }
         }
-    } finally {
-        if (msgCarregamento) msgCarregamento.style.display = 'none';
-        if (skeletons) skeletons.style.display = 'none';
-    }
-}
-
-// ====================================================================
-// CONTADORES DE ANO
-// ====================================================================
-function atualizarContadores(dados) {
-    const anoAtual = new Date().getFullYear();
-    const anoAnterior = anoAtual - 1;
-    let totalAtual = 0, totalAnterior = 0;
-
-    dados.forEach(item => {
-        if (!item['DATA']) return;
-        const val = item['DATA'].toString().trim();
-        let ano = null;
-        if (val.includes('/')) {
-            const p = val.split('/');
-            if (p.length === 3) ano = parseInt(p[2], 10);
-        } else if (val.includes('-')) {
-            ano = parseInt(val.split('-')[0], 10);
-        }
-        if (!ano || isNaN(ano)) return;
-        if (ano === anoAtual) totalAtual++;
-        else if (ano === anoAnterior) totalAnterior++;
-    });
-
-    const elAtual = document.getElementById('total-ano-atual');
-    const elAnterior = document.getElementById('total-ano-anterior');
-    if (elAtual) elAtual.textContent = totalAtual;
-    if (elAnterior) elAnterior.textContent = totalAnterior;
-}
-
-// ====================================================================
-// RENDERIZAR LISTA (estilo AppSheet)
-// ====================================================================
-function classeBadge(mov) {
-    if (!mov) return 'mov-DEFAULT';
-    const m = mov.toString().toUpperCase().trim();
-    if (m.includes('PROTOCOLADO'))  return 'mov-PROTOCOLADO';
-    if (m.includes('ARQUIVADO'))    return 'mov-ARQUIVADO';
-    if (m.includes('PENDENTE'))     return 'mov-PENDENTE';
-    if (m.includes('REFAZER'))      return 'mov-REFAZER';
-    if (m.includes('CAPA'))         return 'mov-CAPA';
-    if (m.includes('ENCAMINHADO'))  return 'mov-ENCAMINHADO';
-    if (m.includes('DIGITALIZADO')) return 'mov-DIGITALIZADO';
-    if (m.includes('VISTORIADO'))   return 'mov-VISTORIADO';
-    if (m.includes('ASSINADO'))     return 'mov-ASSINADO';
-    if (m.includes('RECEBIDO'))     return 'mov-RECEBIDO';
-    if (m.includes('PRONTO'))       return 'mov-PRONTO';
-    return 'mov-DEFAULT';
-}
-
-function renderTable(dados) {
-    const lista = document.getElementById('lista-tco');
-    if (!lista) return;
-    lista.innerHTML = '';
-
-    const badgeTotal = document.getElementById('badge-total');
-    if (badgeTotal) badgeTotal.textContent = dados.length + ' registro' + (dados.length !== 1 ? 's' : '');
-
-    if (!dados.length) {
-        lista.innerHTML = `
-            <div style="text-align:center; padding:3rem 1rem; color:#9ca3af;">
-                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                    stroke-width="1.5" style="opacity:.3; display:block; margin:0 auto .75rem;">
-                    <rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/>
-                    <line x1="9" y1="21" x2="9" y2="9"/>
-                </svg>
-                <p>Nenhum TCO encontrado.</p>
-            </div>`;
-        return;
     }
 
-    // Aplica scroll limitado à lista
-    lista.style.maxHeight = '600px';
-    lista.style.overflowY = 'auto';
-    lista.style.overflowX = 'hidden';
-    lista.style.paddingRight = '4px';
-    lista.style.scrollbarWidth = 'thin';
+    function ehChave(c) { const n = norm(c); return n === 'ID' || n === 'IDTCO'; }
+    // Colunas escondidas SÓ na tabela (continuam editáveis no modal de edição).
+    const COLS_OCULTAS = ['DIA DA SEMANA', 'MÊS', 'MES', 'HORA', 'SERVIÇO', 'SERVICO', 'OPERADOR CAPA'];
+    function ehOculta(c) { return COLS_OCULTAS.indexOf(norm(c)) > -1; }
+    function ehColunaStatus(c) { const n = norm(c); return n === 'MOVIMENTAÇÃO' || n === 'MOVIMENTACAO'; }
+    function ehColunaEsaj(c) { return norm(c) === 'E-SAJ' || norm(c) === 'ESAJ'; }
+    function ehColunaData(c) { return norm(c).indexOf('DATA') === 0; }
 
-    // Função de parse de data (reutilizada na ordenação interna dos grupos)
-    const parseDateMs = str => {
-        if (!str) return 0;
-        str = str.toString().trim();
-        if (/^\d{2}\/\d{2}\/\d{4}/.test(str)) {
-            const [d, m, a] = str.split('/');
-            return new Date(`${a}-${m}-${d}T00:00:00Z`).getTime() || 0;
-        }
-        const t = new Date(str).getTime();
-        return isNaN(t) ? 0 : t;
-    };
+    function definirMetadados(colunas) {
+        COLUNAS = colunas.slice();
+        PK = colunas.find(c => norm(c) === 'ID') || 'ID';
+        COL_STATUS = colunas.find(ehColunaStatus) || null;
+        CHAVE = colunas.find(c => norm(c).indexOf('OCORR') > -1) || 'Nº Ocorrência';
+        COL_DATA = colunas.find(c => norm(c) === 'DATA') || colunas.find(ehColunaData) || null;
+    }
 
-    // Agrupa por mês preservando a ordem cronológica (dados já vêm ordenados desc por DATA)
-    const grupos = {};
-    const gruposOrdem = []; // mantém a ordem de inserção (mais recente primeiro)
-    const ordemMeses = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho',
-                        'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+    function colunasOrdenadas() {
+        let cols = COLUNAS.filter(c => !ehChave(c) && !ehOculta(c));
+        if (COL_STATUS && cols.indexOf(COL_STATUS) > -1) cols = [COL_STATUS].concat(cols.filter(c => c !== COL_STATUS));
+        return cols;
+    }
+    function montarCabecalho() {
+        const tr = $('ct-head-row'); if (!tr) return;
+        tr.innerHTML = '<th>AÇÕES</th>';
+        colunasOrdenadas().forEach(col => { const th = document.createElement('th'); th.textContent = col; tr.appendChild(th); });
+    }
+    function montarFiltroCampos() {
+        const sel = $('ct-filtro-campo'); if (!sel) return;
+        sel.innerHTML = '<option value="">Filtrar por campo…</option>';
+        colunasOrdenadas().forEach(col => { const o = document.createElement('option'); o.value = col; o.textContent = col; sel.appendChild(o); });
+    }
 
-    const mesPorDataMs = ms => {
-        if (!ms) return '—';
-        const dt = new Date(ms);
-        return isNaN(dt) ? '—' : ordemMeses[dt.getUTCMonth()];
-    };
+    // ── tabela ────────────────────────────────────────────────────
+    function categoriaStatus(valor) {
+        const n = norm(valor);
+        if (!n) return '';
+        if (n.indexOf('PENDENTE') > -1) return 'laranja';
+        if (n.indexOf('ARQUIV') > -1 || n.indexOf('BAIXAD') > -1) return 'preto';
+        if (n.indexOf('JULGAD') > -1 || n.indexOf('PETICION') > -1 || n.indexOf('PROTOCOL') > -1 || n.indexOf('PETIÇÃO') > -1 || n.indexOf('HOMOLOG') > -1 || n.indexOf('ASSINAD') > -1) return 'verde';
+        if (n.indexOf('AUDI') > -1 || n.indexOf('CONCLUS') > -1 || n.indexOf('MANDAD') > -1 || n.indexOf('EXPEDI') > -1 || n.indexOf('CERTID') > -1 || n.indexOf('SUSPENS') > -1 || n.indexOf('ENCAMINH') > -1) return 'azul';
+        return 'cinza';
+    }
+    function cardStatusHTML(valor) {
+        if (!valor) return '<span class="status-card cinza">—</span>';
+        return '<span class="status-card ' + categoriaStatus(valor) + '">' + valor + '</span>';
+    }
 
-    dados.forEach(d => {
-        // Registros do formulário de TCO trazem 'Mês' pronto; registros
-        // restaurados via CAD não têm esse campo — nesse caso, calcula
-        // o mês a partir da própria DATA.
-        const mes = d['Mês'] || mesPorDataMs(parseDateMs(d['DATA']));
-        if (!grupos[mes]) {
-            grupos[mes] = [];
-            gruposOrdem.push(mes);
-        }
-        grupos[mes].push(d);
-    });
+    function renderTabela(lista) {
+        const tbody = document.querySelector('#tabela-tcos tbody'); if (!tbody) return;
+        tbody.innerHTML = '';
+        const cols = colunasOrdenadas();
+        (lista || []).forEach(function (item) {
+            const tr = tbody.insertRow();
+            const acoes = tr.insertCell();
+            acoes.className = 'ct-acoes';
+            if (eh10bpm) {
+                const bCapa = document.createElement('button');
+                bCapa.className = 'ct-mini capa'; bCapa.textContent = 'Gerar capa';
+                bCapa.onclick = () => gerarCapa(item);
+                acoes.appendChild(bCapa);
+                const bVis = document.createElement('button');
+                bVis.className = 'ct-mini ver'; bVis.textContent = 'Visão';
+                bVis.onclick = () => abrirVisao(item);
+                acoes.appendChild(bVis);
+            }
+            const bEd = document.createElement('button');
+            bEd.className = 'ct-mini ver'; bEd.style.background = '#2c3e50'; bEd.textContent = 'Editar';
+            bEd.onclick = () => abrirEdicao(item);
+            acoes.appendChild(bEd);
+            const bEx = document.createElement('button');
+            bEx.className = 'ct-mini excluir'; bEx.textContent = 'Excluir';
+            bEx.onclick = () => excluirLinha(item);
+            acoes.appendChild(bEx);
 
-    // Ordena cada grupo internamente por DATA decrescente (mais recente no topo)
-    gruposOrdem.forEach(mes => {
-        grupos[mes].sort((a, b) => parseDateMs(b['DATA']) - parseDateMs(a['DATA']));
-    });
-
-    // Ordena os grupos pelo mês mais recente que contém (usa a data do primeiro item)
-    const gruposOrdenados = gruposOrdem.sort((a, b) => {
-        const dataA = parseDateMs(grupos[a][0]?.['DATA']);
-        const dataB = parseDateMs(grupos[b][0]?.['DATA']);
-        return dataB - dataA; // decrescente
-    });
-
-    gruposOrdenados.forEach(mes => {
-        const items = grupos[mes];
-
-        const sep = document.createElement('div');
-        sep.className = 'grupo-mes';
-        sep.innerHTML = `
-            <span class="grupo-mes-titulo">${mes}</span>
-            <span class="grupo-mes-linha"></span>
-            <span class="grupo-mes-count">${items.length}</span>`;
-        lista.appendChild(sep);
-
-        items.forEach(d => {
-            // Campos possuem dois formatos possíveis no Firebase:
-            //  - vindos do formulário "Cadastro de TCO" (ex: "Nº Ocorrência")
-            //  - vindos da restauração/importação em massa via CAD (ex: "BOLETIM")
-            const tipificacao = d['Tipicidade Geral'] || d['TIPIFICACAO_GERAL'] || '—';
-            const numCop      = d['Nº Ocorrência']    || d['BOLETIM']          || '—';
-            const dataFato    = formatarData(d['DATA']);
-            const mov         = d['Movimentação']     || d['SOLUÇÃO']         || '—';
-
-            // Campo E-SAJ: número do processo judicial
-            const numEsaj  = (d['E-SAJ'] || d['ESAJ'] || d['LocalE-SAJ'] || '').toString().trim();
-            const urlEsaj  = numEsaj
-                ? `https://www2.tjal.jus.br/cpopg/search.do?cbPesquisa=NUMPROC` +
-                  `&dadosConsulta.valorConsultaNuUnificado=${encodeURIComponent(numEsaj)}` +
-                  `&dadosConsulta.tipoNuProcesso=UNIFICADO`
-                : '';
-            const esajHtml = numEsaj
-                ? `<div class="meta-sisdoc">
-                       <a href="${urlEsaj}" target="_blank" rel="noopener"
-                          onclick="event.stopPropagation();"
-                          style="color:#1a6bbf;font-size:.72rem;font-weight:600;
-                                 text-decoration:underline;display:inline-flex;
-                                 align-items:center;gap:3px;">
-                           <svg width="11" height="11" viewBox="0 0 24 24" fill="none"
-                                stroke="currentColor" stroke-width="2.5">
-                               <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
-                               <polyline points="15 3 21 3 21 9"/>
-                               <line x1="10" y1="14" x2="21" y2="3"/>
-                           </svg>
-                           ESAJ: ${numEsaj}
-                       </a>
-                   </div>`
-                : '';
-
-            const card = document.createElement('div');
-            card.className = 'item-tco';
-
-            card.innerHTML = `
-                <div class="item-tco-icone">⚖️</div>
-                <div class="item-tco-corpo">
-                    <div class="item-tco-tipificacao" title="${tipificacao}">${tipificacao}</div>
-                    <div class="item-tco-meta">
-                        <span class="meta-cop">Nº ${numCop}</span>
-                        <span class="meta-sep"></span>
-                        <span class="meta-data">${dataFato}</span>
-                    </div>
-                    ${esajHtml}
-                </div>
-                <span class="badge-movimentacao ${classeBadge(mov)}">${mov}</span>
-                <button class="btn-editar-item" title="Editar">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-                        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-                    </svg>
-                </button>`;
-
-            card.addEventListener('click', (e) => {
-                if (e.target.closest('.btn-editar-item')) return;
-                preencherParaEditar(d);
+            cols.forEach(function (col) {
+                const td = tr.insertCell();
+                const valor = item[col] != null ? item[col] : '';
+                if (ehColunaStatus(col)) td.innerHTML = cardStatusHTML(valor);
+                else if (ehColunaEsaj(col) && valor) {
+                    const nl = soDig(valor);
+                    td.innerHTML = '<a href="https://www2.tjal.jus.br/cpopg/search.do?cbPesquisa=NUMPROC&dadosConsulta.valorConsulta=' + nl + '&numeroDigitado=' + nl + '" target="_blank">' + valor + '</a>';
+                } else td.textContent = valor;
             });
-            card.querySelector('.btn-editar-item').addEventListener('click', () => preencherParaEditar(d));
-
-            lista.appendChild(card);
         });
-    });
-}
+    }
 
-function formatarData(val) {
-    if (!val) return '—';
-    if (/^\d{2}\/\d{2}\/\d{4}/.test(val.toString().trim())) return val;
-    const d = new Date(val);
-    if (!isNaN(d)) return d.toLocaleDateString('pt-BR', { timeZone: 'UTC' });
-    return val;
-}
+    function atualizarCards() {
+        const ano = new Date().getFullYear();
+        const cont = (y) => LINHAS.filter(l => COL_DATA && String(l[COL_DATA] || '').indexOf(String(y)) > -1).length;
+        const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+        set('total-ano-atual', cont(ano));
+        set('total-ano-anterior', cont(ano - 1));
+        set('total-geral', LINHAS.length);
+    }
 
-// ====================================================================
-// SALVAR (POST para Apps Script)
-// ====================================================================
-async function salvarDados(e) {
-    e.preventDefault();
-    const btnSalvar = document.getElementById('btn-salvar-form');
-    const formData = new FormData(e.target);
-    const payload  = Object.fromEntries(formData.entries());
-    const idForm   = payload.id_realtime || payload['ID'] || '';
-    delete payload.id_realtime;
+    // ── filtros ───────────────────────────────────────────────────
+    function aplicarFiltro() {
+        const campo = $('ct-filtro-campo').value;
+        const busca = ($('ct-filtro-valor').value || '').toLowerCase().trim();
+        if (!busca) { limparFiltro(); return; }
+        if (campo) filtrados = LINHAS.filter(l => String(l[campo] || '').toLowerCase().indexOf(busca) > -1);
+        else filtrados = LINHAS.filter(l => colunasOrdenadas().some(c => String(l[c] || '').toLowerCase().indexOf(busca) > -1));
+        renderTabela(filtrados);
+        setStatus(filtrados.length + ' de ' + LINHAS.length);
+        $('ct-filtro-limpar').style.display = 'inline-flex';
+    }
+    function aplicarPeriodo() {
+        const ini = $('ct-periodo-ini').value ? new Date($('ct-periodo-ini').value + 'T00:00:00') : null;
+        const fim = $('ct-periodo-fim').value ? new Date($('ct-periodo-fim').value + 'T23:59:59') : null;
+        if (!ini && !fim) { limparFiltro(); return; }
+        if (!COL_DATA) { alert('A planilha não tem coluna de data para o período.'); return; }
+        filtrados = LINHAS.filter(l => { const d = parseDataBR(l[COL_DATA]); if (!d) return false; if (ini && d < ini) return false; if (fim && d > fim) return false; return true; });
+        renderTabela(filtrados);
+        setStatus(filtrados.length + ' de ' + LINHAS.length + ' (período)');
+        $('ct-filtro-limpar').style.display = 'inline-flex';
+    }
+    function limparFiltro() {
+        $('ct-filtro-campo').value = ''; $('ct-filtro-valor').value = '';
+        $('ct-periodo-ini').value = ''; $('ct-periodo-fim').value = '';
+        $('ct-filtro-limpar').style.display = 'none';
+        filtrados = null; renderTabela(LINHAS); setStatus(LINHAS.length + ' TCO(s)');
+    }
 
-    if (idForm) payload['ID'] = idForm;
+    // ── CRUD ──────────────────────────────────────────────────────
+    const OPCOES_MOV = ['PENDENTE', 'CAPA FEITA', 'CAPA CORRIGIDA', 'REFAZER CAPA', 'ASSINADO TENENTE', 'ENCAMINHADO TENENTE', 'ENCAMINHADO SECRETARIA', 'DIGITALIZADO', 'VISTORIADO', 'RECEBIDO', 'PRONTO PARA PROTOCOLAR', 'PROTOCOLADO-ESAJ', 'JULGADO', 'ARQUIVADO', 'BAIXADO POR DECISÃO JUDICIAL', 'SUSPENSO', 'AUDIÊNCIA REALIZADA'];
 
-    const action = idForm ? 'updateTCO' : 'createTCO';
-
-    if (!idForm) payload['ID'] = 'TCO-' + Date.now();
-
-    if (btnSalvar) { btnSalvar.disabled = true; btnSalvar.textContent = 'Gravando...'; }
-
-    try {
-        const res = await fetch(APPS_SCRIPT_TCO_URL, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action, ...payload })
+    function abrirEdicao(row) {
+        EDIT_ROW = row || null;
+        $('ct-edit-titulo').textContent = row ? ('Editar TCO Nº ' + (row[CHAVE] || '')) : 'Novo TCO';
+        const cont = $('ct-edit-campos'); cont.innerHTML = '';
+        COLUNAS.forEach(function (col) {
+            if (ehChave(col)) return;
+            const d = document.createElement('div');
+            d.className = 'ct-f' + (/OBS|ENDERE|LOCAL|TIPICID|MATERIAL/i.test(col) ? ' full' : '');
+            const valor = row ? (row[col] != null ? row[col] : '') : '';
+            let campo;
+            if (ehColunaStatus(col)) {
+                const opts = OPCOES_MOV.slice(); if (valor && opts.indexOf(valor) === -1) opts.push(valor);
+                campo = '<select data-col="' + col + '"><option value="">—</option>' + opts.map(o => '<option' + (o === valor ? ' selected' : '') + '>' + o + '</option>').join('') + '</select>';
+            } else {
+                campo = '<input type="text" data-col="' + col + '" value="' + String(valor).replace(/"/g, '&quot;') + '">';
+            }
+            d.innerHTML = '<label>' + col + '</label>' + campo;
+            cont.appendChild(d);
         });
-        const json = await res.json();
+        $('ct-edit-msg').textContent = '';
+        $('ct-edit-modal').classList.add('aberto');
+    }
+    async function salvarEdicao() {
+        const btn = $('ct-edit-salvar'); btn.disabled = true; $('ct-edit-msg').textContent = 'Salvando…';
+        const novo = EDIT_ROW === null;
+        const params = new URLSearchParams();
+        if (!novo && EDIT_ROW[PK]) params.append('ID', EDIT_ROW[PK]);
+        document.querySelectorAll('#ct-edit-campos [data-col]').forEach(el => params.append(el.dataset.col, el.value));
+        if (!soDig(params.get(CHAVE) || '')) { $('ct-edit-msg').textContent = 'Informe o Nº da ocorrência.'; btn.disabled = false; return; }
+        try {
+            const r = await fetch(GAS_TCO + '?action=' + (novo ? 'upsertTCO' : 'updateTCO'), {
+                method: 'POST', mode: 'cors', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: params.toString()
+            });
+            const j = await r.json(); if (j.status === 'error') throw new Error(j.message);
+            $('ct-edit-modal').classList.remove('aberto');
+            setTimeout(carregarPlanilha, 600);
+        } catch (e) { $('ct-edit-msg').textContent = 'Erro: ' + e.message; } finally { btn.disabled = false; }
+    }
+    async function excluirLinha(row) {
+        if (!confirm('Excluir o TCO Nº ' + (row[CHAVE] || '') + ' da planilha?')) return;
+        const params = new URLSearchParams();
+        if (row[PK]) params.append('ID', row[PK]);
+        params.append(CHAVE, row[CHAVE] || '');
+        try {
+            const r = await fetch(GAS_TCO + '?action=deleteTCO', { method: 'POST', mode: 'cors', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: params.toString() });
+            const j = await r.json(); if (j.status === 'error') throw new Error(j.message);
+            setTimeout(carregarPlanilha, 500);
+        } catch (e) { alert('Erro ao excluir: ' + e.message); }
+    }
 
-        if (json.status === 'success') {
-            alert('Dados salvos com sucesso!');
-            toggleSidebar(false);
-            loadTCO();
-        } else {
-            alert('Erro ao salvar: ' + (json.message || 'resposta inesperada'));
+    // ── PMAL (resolve o TCO por número p/ cidade/visão) ───────────
+    async function carregarPmalEmBackground() {
+        try {
+            if (!await localDisponivel()) return;
+            const s = window.P3 && window.P3.getSession ? window.P3.getSession() : null;
+            if (s && s.cpf) { try { await P3AtualizadorLocal.sessaoAtivar(s.cpf); } catch (e) {} }
+            const st = await P3AtualizadorLocal.pmalStatus();
+            if (!st || st.indisponivel || !st.configurado) return;
+            const r = await P3AtualizadorLocal.pmalTcos(OPM);
+            if (!r || r.ok === false) return;
+            (r.tcos || []).forEach(t => { const n = soDig(t.numero || t.id); if (n) PMAL_POR_NUMERO[n] = t; });
+        } catch (e) { /* silencioso */ }
+    }
+    async function obterVisaoCadTco(boletim) {
+        const num = soDig(boletim); if (!num) return '';
+        try {
+            const r1 = await fetch(BACKEND + '/cad/consulta-ocorrencias', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ modo: 'numero', boletim: num }) });
+            if (!r1.ok) return '';
+            const j1 = await r1.json();
+            const ocs = (j1 && j1.ocorrencias) || []; if (!ocs.length) return '';
+            const oc = ocs.find(o => soDig(o.numero) === num) || ocs[0];
+            const hasht = oc.hashTco || ''; if (!hasht) return '';
+            const r2 = await fetch(BACKEND + '/cad/boletim-html', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hash: hasht, modo: 'tco', scSession: j1.scSession || '', scInit: j1.scInit || '' }) });
+            if (!r2.ok) return '';
+            const j2 = await r2.json();
+            return (j2 && j2.ok !== false && j2.html) ? j2.html : '';
+        } catch (e) { return ''; }
+    }
+
+    // ── visão (modal) ─────────────────────────────────────────────
+    let VISAO_ROW = null;
+    async function abrirVisao(row) {
+        VISAO_ROW = row;
+        const num = row[CHAVE] || '';
+        $('ct-modal-titulo').textContent = 'Visão do TCO Nº ' + num;
+        $('ct-visao').innerHTML = '<p style="color:#555">Carregando visão do TCO…</p>';
+        $('ct-modal').classList.add('aberto');
+        try {
+            const pm = PMAL_POR_NUMERO[soDig(num)];
+            let html = '';
+            if (pm && pm.id) { const r = await P3AtualizadorLocal.pmalTcoVisao(pm.id, OPM); if (r && r.ok !== false) html = r.html || ''; }
+            if (!html) html = await obterVisaoCadTco(num);
+            $('ct-visao').innerHTML = html || '<p>Sem visão disponível (verifique o acesso ao PMAL/CAD).</p>';
+        } catch (e) { $('ct-visao').innerHTML = '<p style="color:#c0392b">Falha: ' + (e && e.message || e) + '</p>'; }
+    }
+    function fecharModal() { $('ct-modal').classList.remove('aberto'); }
+    function imprimirVisao() {
+        const html = $('ct-visao').innerHTML; if (!html) return;
+        imprimirDoc('<!DOCTYPE html><html><head><meta charset="utf-8"><title>TCO</title></head><body>' + html + '</body></html>');
+    }
+    function imprimirDoc(docHtml) {
+        const ifr = $('ct-print-frame');
+        const blob = new Blob([docHtml], { type: 'text/html;charset=utf-8' });
+        ifr.onload = () => { try { ifr.contentWindow.focus(); ifr.contentWindow.print(); } catch (e) {} };
+        ifr.src = URL.createObjectURL(blob);
+    }
+
+    function anoDoRow(row) {
+        const m = String(row[COL_DATA] || row['DATA'] || '').match(/\d{2}\/\d{2}\/(\d{2,4})/);
+        if (m) { let a = m[1]; return a.length === 2 ? ('20' + a) : a; }
+        return String(new Date().getFullYear());
+    }
+
+    // ── gerar capa (módulo compartilhado) ─────────────────────────
+    async function gerarCapa(row) {
+        const num = row[CHAVE] || '';
+        const pm = PMAL_POR_NUMERO[soDig(num)];
+        let visaoPmal = '';
+        if (pm && pm.id) {
+            try { const rv = await P3AtualizadorLocal.pmalTcoVisao(pm.id, OPM); visaoPmal = (rv && rv.ok !== false && rv.html) ? rv.html : ''; } catch (e) {}
         }
-    } catch (err) {
-        console.error('Erro ao salvar TCO:', err);
-        alert('Erro de conexão ao salvar TCO.');
-    } finally {
-        if (btnSalvar) { btnSalvar.disabled = false; btnSalvar.textContent = 'SALVAR TCO'; }
-    }
-}
-
-// ====================================================================
-// TOGGLE SIDEBAR
-// ====================================================================
-function toggleSidebar(show) {
-    const sidebar = document.getElementById('form-tco');
-    const overlay = document.getElementById('overlay');
-    if (show) {
-        sidebar.classList.add('active');
-        if (overlay) overlay.classList.add('active');
-    } else {
-        sidebar.classList.remove('active');
-        if (overlay) overlay.classList.remove('active');
-        const inputId = document.getElementById('form-id-tco');
-        if (inputId) inputId.value = '';
-        sidebar.reset();
-    }
-}
-
-// ====================================================================
-// PREENCHER PARA EDITAR
-// ====================================================================
-window.preencherParaEditar = (item) => {
-    const form = document.getElementById('form-tco');
-    form.reset();
-
-    const inputId = document.getElementById('form-id-tco');
-    if (inputId) inputId.value = item['ID'] || item.id_realtime || '';
-
-    const inputs = form.querySelectorAll('input, select, textarea');
-    inputs.forEach(campo => {
-        const name = campo.getAttribute('name');
-        if (!name || name === 'id_realtime') return;
-        if (item[name] !== undefined) {
-            let valor = item[name];
-            if (campo.type === 'date' && typeof valor === 'string' && valor.includes('/')) {
-                const p = valor.split('/');
-                valor = `${p[2]}-${p[1].padStart(2,'0')}-${p[0].padStart(2,'0')}`;
+        const sessao = window.P3 && window.P3.getSession ? window.P3.getSession() : null;
+        CapaTCO.gerar({
+            numero: num,
+            ano: anoDoRow(row),
+            cidade: pm ? (pm.cidade || '') : '',
+            visaoPmalHtml: visaoPmal,
+            obterVisaoCad: obterVisaoCadTco,
+            tipicidade: row['Tipicidade Geral'] || row['TIPICIDADE GERAL'] || '',
+            localCustodia: row['Local'] || '',
+            oficio: row['SISDOC'] || '',
+            usuarioNome: sessao && (sessao.nome || sessao.nomeGuerra) || '',
+            buscaPessoa: (term) => P3AtualizadorLocal.pmalBuscaPessoa(term),
+            onSalvar: async function (campos) {
+                const params = new URLSearchParams();
+                params.append('Nº Ocorrência', num);
+                params.append('_modo', 'completar');
+                Object.keys(campos).forEach(k => { if (campos[k]) params.append(k, campos[k]); });
+                const r = await fetch(GAS_TCO + '?action=upsertTCO', { method: 'POST', mode: 'cors', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: params.toString() });
+                const j = await r.json(); if (j.status === 'error') throw new Error(j.message);
+                setTimeout(carregarPlanilha, 800);
+                return { ok: true };
             }
-            campo.value = valor;
-        }
+        });
+    }
+
+    // ── sincronização e-SAJ (em lotes) ────────────────────────────
+    async function sincronizarEsaj() {
+        const btn = $('ct-btn-sinc');
+        if (!confirm('Atualizar a movimentação (e-SAJ/DataJud) dos TCOs com processo? Pode levar alguns minutos.')) return;
+        btn.disabled = true; const txt = btn.textContent; btn.textContent = '🔄 Sincronizando…';
+        try {
+            let offset = 0, guard = 0, tot = { atualizados: 0, naoEncontrados: 0, erros: 0 };
+            while (guard++ < 100) {
+                const r = await fetch(GAS_TCO + '?action=sincronizarTCOFirebase&offset=' + offset);
+                const j = await r.json();
+                if (j.status === 'error') throw new Error(j.message);
+                tot.atualizados += j.atualizados || 0; tot.naoEncontrados += j.naoEncontrados || 0; tot.erros += j.erros || 0;
+                setStatus('Sincronizando e-SAJ… ' + (j.processadosAte || 0) + '/' + (j.totalElegivel || 0));
+                if (j.proximoOffset == null) break;
+                offset = j.proximoOffset;
+            }
+            alert('✅ e-SAJ sincronizado. Atualizados: ' + tot.atualizados + ' · Não encontrados: ' + tot.naoEncontrados + ' · Erros: ' + tot.erros);
+            await carregarPlanilha();
+        } catch (e) { alert('Erro ao sincronizar e-SAJ: ' + e.message); }
+        finally { btn.disabled = false; btn.textContent = txt; }
+    }
+
+    function imprimirTabela() {
+        const dados = filtrados || LINHAS;
+        if (!dados.length) { alert('Não há dados para imprimir.'); return; }
+        const cols = colunasOrdenadas();
+        let html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>TCO GERAL</title><style>'
+            + 'body{font-family:Arial,sans-serif;font-size:10pt}table{width:100%;border-collapse:collapse}'
+            + 'th,td{border:1px solid #999;padding:4px 6px;text-align:left}th{background:#eee}</style></head><body>'
+            + '<h3>TCO GERAL — ' + dados.length + ' registro(s)</h3><table><thead><tr>'
+            + cols.map(c => '<th>' + c + '</th>').join('') + '</tr></thead><tbody>'
+            + dados.map(l => '<tr>' + cols.map(c => '<td>' + String(l[c] == null ? '' : l[c]) + '</td>').join('') + '</tr>').join('')
+            + '</tbody></table></body></html>';
+        imprimirDoc(html);
+    }
+
+    // ── init ──────────────────────────────────────────────────────
+    document.addEventListener('DOMContentLoaded', async function () {
+        const sessao = (window.P3 && window.P3.getSession) ? window.P3.getSession() : null;
+        eh10bpm = !!sessao && sessao.unidadeId === '10bpm';
+        try { const cfg = await P3.loadUnidadeConfig(); GAS_TCO = cfg && cfg.gas && cfg.gas.TCO; } catch (e) {}
+        if (!GAS_TCO) { setMsg('URL da planilha de TCO (cfg.gas.TCO) não configurada para esta unidade.', true); return; }
+
+        $('ct-btn-atualizar').onclick = carregarPlanilha;
+        $('ct-btn-novo').onclick = () => abrirEdicao(null);
+        $('ct-btn-sinc').onclick = sincronizarEsaj;
+        $('ct-btn-imprimir').onclick = imprimirTabela;
+        $('ct-filtro-aplicar').onclick = aplicarFiltro;
+        $('ct-filtro-valor').addEventListener('keydown', e => { if (e.key === 'Enter') aplicarFiltro(); });
+        $('ct-filtro-limpar').onclick = limparFiltro;
+        $('ct-periodo-aplicar').onclick = aplicarPeriodo;
+
+        $('ct-modal-fechar').onclick = fecharModal;
+        $('ct-modal').addEventListener('click', e => { if (e.target === $('ct-modal')) fecharModal(); });
+        $('ct-modal-imprimir').onclick = imprimirVisao;
+        $('ct-modal-gerar').onclick = () => { if (VISAO_ROW) { fecharModal(); gerarCapa(VISAO_ROW); } };
+
+        $('ct-edit-fechar').onclick = () => $('ct-edit-modal').classList.remove('aberto');
+        $('ct-edit-cancelar').onclick = () => $('ct-edit-modal').classList.remove('aberto');
+        $('ct-edit-modal').addEventListener('click', e => { if (e.target === $('ct-edit-modal')) $('ct-edit-modal').classList.remove('aberto'); });
+        $('ct-edit-salvar').onclick = salvarEdicao;
+
+        carregarPlanilha();
+        if (eh10bpm) carregarPmalEmBackground();
     });
-    toggleSidebar(true);
-};
-
-// ====================================================================
-// SINCRONIZAÇÃO e-SAJ
-// ====================================================================
-async function sincronizarEsajTCO() {
-    const btn = document.getElementById('btn-sincronizar-esaj-tco');
-    if (!confirm("Deseja atualizar as Movimentações via API DataJud?\nApenas TCOs com 'PROTOCOLADO ESAJ' serão verificados.\n\nCom muitos registros pode levar alguns minutos — não feche a aba.")) return;
-
-    // Injeta estilos da barra de progresso (uma vez)
-    if (!document.getElementById('esaj-sync-style')) {
-        const s = document.createElement('style');
-        s.id = 'esaj-sync-style';
-        s.textContent = `
-            @keyframes spin { to { transform: rotate(360deg); } }
-            #painel-progresso-esaj {
-                display:none; flex-direction:column; gap:8px;
-                background:#0f2744; color:#fff; border-radius:10px;
-                padding:14px 18px; margin-top:10px; width:100%; max-width:560px;
-                box-shadow:0 4px 16px rgba(0,0,0,.25); font-size:13px;
-            }
-            #esaj-sync-titulo { display:flex; align-items:center; gap:8px; font-weight:bold; }
-            #esaj-sync-spinner {
-                display:inline-block; width:14px; height:14px;
-                border:2px solid rgba(255,255,255,.3); border-top-color:#fff;
-                border-radius:50%; animation:spin .7s linear infinite; flex-shrink:0;
-            }
-            .esaj-progress-wrap { background:rgba(255,255,255,.12); border-radius:6px; height:10px; overflow:hidden; }
-            #esaj-progress-bar { height:100%; width:0%; background:linear-gradient(90deg,#42a5f5,#00e5ff); border-radius:6px; transition:width .4s ease; }
-            .esaj-counters { display:flex; gap:16px; font-size:12px; opacity:.9; }
-            .esaj-counter { display:flex; flex-direction:column; align-items:center; gap:1px; }
-            .esaj-counter b { font-size:18px; line-height:1; }
-            .esaj-counter span { font-size:10px; opacity:.65; text-transform:uppercase; letter-spacing:.05em; }
-            #esaj-sync-log { max-height:80px; overflow-y:auto; font-size:11px; opacity:.65; line-height:1.6; }`;
-        document.head.appendChild(s);
-    }
-
-    let painel = document.getElementById('painel-progresso-esaj');
-    if (!painel) {
-        painel = document.createElement('div');
-        painel.id = 'painel-progresso-esaj';
-        btn.parentNode.insertBefore(painel, btn.nextSibling);
-    }
-    painel.style.display = 'flex';
-    painel.innerHTML = `
-        <div id="esaj-sync-titulo">
-            <span id="esaj-sync-spinner"></span>
-            Sincronizando processos com o DataJud...
-        </div>
-        <div class="esaj-progress-wrap"><div id="esaj-progress-bar"></div></div>
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <div class="esaj-counters">
-                <div class="esaj-counter"><b id="ec-atualiz">0</b><span>Atualizados</span></div>
-                <div class="esaj-counter" style="color:#ffd54f;"><b id="ec-naoenco">0</b><span>Não encontrados</span></div>
-                <div class="esaj-counter" style="color:#ef9a9a;"><b id="ec-erros">0</b><span>Erros</span></div>
-                <div class="esaj-counter" style="color:#b3e5fc;"><b id="ec-total">—</b><span>Total elegível</span></div>
-            </div>
-            <span id="esaj-pct-txt" style="font-size:22px;font-weight:bold;opacity:.9;">0%</span>
-        </div>
-        <div id="esaj-sync-log"></div>`;
-
-    const atualizarProgresso = (atualiz, naoEnco, erros, total, processados, logMsg) => {
-        const pct = total > 0 ? Math.min(100, Math.round(processados / total * 100)) : 0;
-        document.getElementById('esaj-progress-bar').style.width = pct + '%';
-        document.getElementById('esaj-pct-txt').textContent = pct + '%';
-        document.getElementById('ec-atualiz').textContent = atualiz;
-        document.getElementById('ec-naoenco').textContent = naoEnco;
-        document.getElementById('ec-erros').textContent   = erros;
-        document.getElementById('ec-total').textContent   = total || '—';
-        if (logMsg) {
-            const log = document.getElementById('esaj-sync-log');
-            log.innerHTML += `<div>${logMsg}</div>`;
-            log.scrollTop  = log.scrollHeight;
-        }
-    };
-
-    btn.disabled = true;
-    btn.innerHTML = '⏳ Sincronizando...';
-
-    let totalAtualizados = 0, totalNaoEncontrados = 0, totalErros = 0;
-    let offset = 0, totalElegivel = null;
-
-    try {
-        while (true) {
-            const url = `${APPS_SCRIPT_TCO_URL}?action=sincronizarTCOFirebase&offset=${offset}`;
-            atualizarProgresso(totalAtualizados, totalNaoEncontrados, totalErros, totalElegivel, offset, null);
-
-            const res = await fetch(url, { method: 'GET', redirect: 'follow' });
-            if (!res.ok) throw new Error('Servidor retornou status ' + res.status);
-
-            const dados = await res.json();
-            if (dados.status === 'error') throw new Error(dados.message || dados.mensagem || 'Erro no servidor');
-
-            totalAtualizados    += dados.atualizados    || 0;
-            totalNaoEncontrados += dados.naoEncontrados || 0;
-            totalErros          += dados.erros          || 0;
-            if (dados.totalElegivel) totalElegivel = dados.totalElegivel;
-
-            const logTxt = `Lote ${offset}→${dados.processadosAte || offset}: ` +
-                `✅ ${dados.atualizados || 0} · 🔍 ${dados.naoEncontrados || 0} · ❌ ${dados.erros || 0}`;
-            atualizarProgresso(totalAtualizados, totalNaoEncontrados, totalErros,
-                totalElegivel, dados.processadosAte || offset, logTxt);
-
-            if (dados.status === 'concluido' || dados.proximoOffset === null || dados.proximoOffset === undefined) break;
-
-            const novoOffset = parseInt(dados.proximoOffset, 10);
-            if (novoOffset <= offset) { console.warn('Offset não avançou! Abortando.'); break; }
-            offset = novoOffset;
-            await new Promise(r => setTimeout(r, 1000));
-        }
-
-        registrarSincronizacao(totalAtualizados, totalNaoEncontrados, 'manual');
-
-        document.getElementById('esaj-progress-bar').style.width = '100%';
-        document.getElementById('esaj-pct-txt').textContent = '100%';
-        document.getElementById('ec-atualiz').textContent = totalAtualizados;
-        document.getElementById('ec-naoenco').textContent = totalNaoEncontrados;
-        document.getElementById('ec-erros').textContent   = totalErros;
-        document.getElementById('ec-total').textContent   = totalElegivel ?? '?';
-        const logEl = document.getElementById('esaj-sync-log');
-        if (logEl) logEl.innerHTML += `<div style="color:#a5d6a7;font-weight:bold;margin-top:4px;">✅ Concluído!</div>`;
-        const spinEl = document.getElementById('esaj-sync-spinner');
-        if (spinEl) { spinEl.style.animation='none'; spinEl.textContent='✅'; }
-        setTimeout(() => { painel.style.display = 'none'; }, 20000);
-
-        exibirUltimaSincronizacao();
-        await loadTCO();
-
-    } catch (err) {
-        console.error('Erro na sincronização:', err);
-        painel.style.background = '#7b1c1c';
-        const logErr = document.getElementById('esaj-sync-log');
-        if (logErr) logErr.innerHTML += `<div style="color:#ef9a9a;font-weight:bold;">❌ ${err.message}</div>`;
-        const titErr = document.getElementById('esaj-sync-titulo');
-        if (titErr) titErr.innerHTML = `<span style="color:#ef9a9a;">❌ Erro na sincronização</span>`;
-        setTimeout(() => { painel.style.display = 'none'; painel.style.background = '#1a3d5d'; }, 10000);
-    }
-
-    btn.disabled = false;
-    btn.innerHTML = '<img width="20" height="20" src="https://img.icons8.com/material-outlined/24/ffffff/refresh.png"/> Sincronizar e-SAJ';
-}
-
-// ====================================================================
-// FILTROS AVANÇADOS
-// ====================================================================
-function _normAv(texto) {
-    if (!texto) return '';
-    return texto.toString().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
-}
-
-function _toISOAv(str) {
-    if (!str) return '';
-    str = str.toString().trim();
-    if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.substring(0, 10);
-    if (str.includes('/')) {
-        const p = str.split('/');
-        if (p.length === 3 && p[2].length === 4)
-            return `${p[2]}-${p[1].padStart(2,'0')}-${p[0].padStart(2,'0')}`;
-    }
-    return '';
-}
-
-function _getAv(doc, ...chaves) {
-    for (const k of chaves) {
-        const v = doc[k];
-        if (v !== undefined && v !== null && v !== '') return String(v);
-    }
-    return '';
-}
-
-function filtroAvancado() {
-    if (!dadosTCO || !dadosTCO.length) return;
-
-    const busca = _normAv(document.getElementById('busca-geral-av')?.value);
-    const ini   = document.getElementById('data-ini-av')?.value  || '';
-    const fim   = document.getElementById('data-fim-av')?.value  || '';
-    const tipic = _normAv(document.getElementById('tipicidade-av')?.value);
-    const movi  = _normAv(document.getElementById('movimentacao-av')?.value);
-    const oper  = _normAv(document.getElementById('operador-av')?.value);
-    const mes   = _normAv(document.getElementById('mes-av')?.value);
-
-    if (!busca && !ini && !fim && !tipic && !movi && !oper && !mes) {
-        renderTable(dadosTCO);
-        _badgeAv(dadosTCO.length);
-        return;
-    }
-
-    const resultado = dadosTCO.filter(doc => {
-        const docISO = _toISOAv(_getAv(doc, 'DATA'));
-
-        if (busca && !_normAv(Object.values(doc).join(' ')).includes(busca)) return false;
-
-        if ((ini || fim) && docISO) {
-            if (ini && docISO < ini) return false;
-            if (fim && docISO > fim) return false;
-        }
-
-        if (tipic) {
-            const v = _normAv(_getAv(doc, 'Tipicidade Geral', 'TIPIFICACAO', 'TIPIFICACAO_GERAL'));
-            if (!v.includes(tipic)) return false;
-        }
-
-        if (movi) {
-            const v = _normAv(_getAv(doc, 'Movimentação', 'Movimentacao', 'MOVIMENTACAO', 'SOLUÇÃO', 'SOLUCAO'));
-            if (!v.includes(movi)) return false;
-        }
-
-        if (oper) {
-            const v = _normAv(_getAv(doc, 'OPERADOR CAPA'));
-            if (!v.includes(oper)) return false;
-        }
-
-        if (mes) {
-            const v = _normAv(_getAv(doc, 'Mês', 'Mes', 'MES'));
-            if (!v.includes(mes)) return false;
-        }
-
-        return true;
-    });
-
-    renderTable(resultado);
-    _badgeAv(resultado.length);
-}
-
-function limparFiltroAvancado() {
-    ['busca-geral-av','data-ini-av','data-fim-av','tipicidade-av','movimentacao-av','operador-av','mes-av']
-        .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
-    renderTable(dadosTCO);
-    _badgeAv(dadosTCO.length);
-}
-
-function _badgeAv(total) {
-    const badge    = document.getElementById('badge-av');
-    const contador = document.getElementById('contador-av');
-    const totalG   = dadosTCO.length;
-
-    if (total < totalG) {
-        if (badge)    { badge.textContent = `${total} de ${totalG}`; badge.style.display = 'inline-block'; }
-        if (contador) { contador.textContent = `Mostrando ${total} de ${totalG} registros`; contador.style.color = '#c0392b'; }
-    } else {
-        if (badge)    badge.style.display = 'none';
-        if (contador) { contador.textContent = `Mostrando todos os ${totalG} registros`; contador.style.color = '#1a3d5d'; }
-    }
-}
-
-// ====================================================================
-// INICIALIZAÇÃO
-// ====================================================================
-document.addEventListener('DOMContentLoaded', async () => {
-    checkLogin();
-
-    // Logout — conectado antes do await de configuração de rede abaixo,
-    // para não depender de Firebase/GAS responderem para funcionar.
-    const btnLogout = document.getElementById('btn-logout');
-    if (btnLogout) btnLogout.onclick = () => {
-        localStorage.clear();
-        window.location.href = '../page/login.html';
-    };
-
-    const cfg = await P3.loadUnidadeConfig();
-    APPS_SCRIPT_TCO_URL = cfg.gas.TCO;
-    loadTCO();
-    atualizarRelogio();
-    exibirUltimaSincronizacao();
-    setInterval(atualizarRelogio, 1000);
-
-    const formTco = document.getElementById('form-tco');
-    if (formTco) formTco.onsubmit = salvarDados;
-
-    const btnAdd = document.getElementById('btn-adicionar-cadastro');
-    if (btnAdd) btnAdd.onclick = () => toggleSidebar(true);
-
-    const btnFechar = document.getElementById('btn-fechar-sidebar');
-    if (btnFechar) btnFechar.onclick = () => toggleSidebar(false);
-
-    const overlay = document.getElementById('overlay');
-    if (overlay) overlay.onclick = () => toggleSidebar(false);
-
-    const btnSincronizar = document.getElementById('btn-sincronizar-esaj-tco');
-    if (btnSincronizar) btnSincronizar.onclick = sincronizarEsajTCO;
-
-    const btnImprimir = document.getElementById('btn-imprimir');
-    if (btnImprimir) btnImprimir.onclick = () => window.print();
-
-    // Aguarda dadosTCO e atualiza contador
-    (function aguardarDados() {
-        const iv = setInterval(() => {
-            if (typeof dadosTCO !== 'undefined' && dadosTCO.length > 0) {
-                clearInterval(iv);
-                _badgeAv(dadosTCO.length);
-            }
-        }, 300);
-    })();
-});
+})();

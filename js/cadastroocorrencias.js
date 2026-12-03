@@ -911,6 +911,97 @@ async function _gravarMateriaisNaPlanilha_(registros, statusFn) {
     return { criados: criados, pulados: pulados };
 }
 
+// ── TCO → planilha "TCO GERAL" (Google Sheets via cfg.gas.TCO) ───────
+// Mesma ideia do materiais, mas só as ocorrências cuja SOLUÇÃO é
+// "ELABOROU TCO (PM)" (os TCO PM, que são os de interesse do batalhão).
+// Nasce como PENDENTE e preenche só as colunas que dá pra deduzir do CAD;
+// o resto (E-SAJ, SISDOC, Material Apreendido, Data Envio…) é completado
+// depois pela Geração de Capa ("Salvar e assinar") ou editado à mão.
+
+const _DIAS_SEMANA_ = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
+const _MESES_PT_ = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+
+function _dataBRparaDate_(dataBR) {
+    const m = String(dataBR || '').match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+    if (!m) return null;
+    return new Date(+m[3], +m[2] - 1, +m[1]);
+}
+
+// É um TCO PM? (solução "ELABOROU TCO (PM)" / "ELABOROU TCO")
+function _ehTcoPm_(solucao) {
+    return String(solucao || '').toUpperCase().indexOf('ELABOROU TCO') > -1;
+}
+
+// grade geral (raw do CAD) -> registros no formato das colunas da aba
+// "TCO GERAL". Só as linhas de TCO PM. Campos sem origem automática ficam
+// em branco (preenchidos depois pela capa).
+function construirRegistrosTco(dadosGeral) {
+    return (dadosGeral || [])
+        .filter(function (it) { return it.BOLETIM && _ehTcoPm_(it.SOLUCAO); })
+        .map(function (it) {
+            const b = String(it.BOLETIM).replace(/\D/g, '');
+            const dh = _dividirDataHoraCad_(it.DATA);
+            const d = _dataBRparaDate_(dh.data);
+            const endereco = [it.LOGRADOURO, it.BAIRRO, it.CIDADE]
+                .map(function (v) { return (v || '').toString().trim(); })
+                .filter(function (v) { return v && v !== '---'; })
+                .join(', ');
+            return {
+                'Nº Ocorrência': b,
+                'DATA': dh.data,
+                'Dia da Semana': d ? _DIAS_SEMANA_[d.getDay()] : '',
+                'Mês': d ? _MESES_PT_[d.getMonth()] : '',
+                'Hora': dh.hora || '',
+                'Tipicidade Geral': it.TIPIFICACAO_GERAL || it.TIPIFICACAO || '',
+                'Movimentação': 'PENDENTE', // status processual: nasce PENDENTE até a capa/robô e-SAJ atualizar
+                'Endereço': endereco,
+            };
+        });
+}
+
+// Grava os TCOs na planilha (Apps Script cfg.gas.TCO, action=upsertTCO),
+// pulando os que já existem (dedup por Nº Ocorrência) pra não mexer nos
+// que já têm E-SAJ/movimentação/capa preenchidos.
+async function _gravarTcosNaPlanilha_(registros, statusFn) {
+    if (!registros.length) return { criados: 0, pulados: 0 };
+    const cfg = await P3.loadUnidadeConfig();
+    const url = cfg && cfg.gas && cfg.gas.TCO;
+    if (!url) throw new Error('URL do Apps Script de TCO (cfg.gas.TCO) não configurada.');
+
+    // Lê o que já existe pra não duplicar/alterar (se falhar, grava tudo).
+    const existentes = new Set();
+    try {
+        const r = await fetch(url + '?action=getTCO');
+        const atuais = await r.json();
+        if (Array.isArray(atuais)) atuais.forEach(function (t) {
+            const n = String(t['Nº Ocorrência'] || t['BOLETIM'] || '').replace(/\D/g, '');
+            if (n) existentes.add(n);
+        });
+    } catch (e) { /* segue sem dedup */ }
+
+    let criados = 0, pulados = 0;
+    for (let i = 0; i < registros.length; i++) {
+        const reg = registros[i];
+        const chave = String(reg['Nº Ocorrência'] || '').replace(/\D/g, '');
+        if (existentes.has(chave)) { pulados++; continue; }
+        if (statusFn) statusFn(`💾 TCO: gravando ${i + 1}/${registros.length}…`);
+        const params = new URLSearchParams();
+        Object.keys(reg).forEach(function (k) { params.append(k, reg[k]); });
+        try {
+            await fetch(url + '?action=upsertTCO', {
+                method: 'POST', mode: 'cors',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: params.toString(),
+            });
+            criados++;
+            existentes.add(chave);
+        } catch (e) {
+            console.warn('[tco] falha ao gravar boletim ' + reg['Nº Ocorrência'] + ':', e.message);
+        }
+    }
+    return { criados: criados, pulados: pulados };
+}
+
 // Orquestra as 4 buscas + 5 gravações (geral, autor, pessoa, arma,
 // droga) em sequência — sequencial de propósito, não Promise.all: cada
 // busca no CAD usa a MESMA sessão (LockService do lado do Apps Script já
@@ -984,6 +1075,13 @@ async function sincronizarDiretoDoCad(dataIni, dataFim, statusFn) {
     status(`💾 Gravando ${registrosMat.length} material(is) na planilha…`);
     const rMat = await _gravarMateriaisNaPlanilha_(registrosMat, status);
     resumo.push(`Materiais: ${registrosMat.length} (${rMat.criados} novo(s), ${rMat.pulados} já existia(m))${respMat.truncado ? ' (parcial — ' + respMat.motivoTruncamento + ')' : ''}`);
+
+    // ── TCOs PM (solução "ELABOROU TCO (PM)") -> planilha "TCO GERAL"
+    // como PENDENTES. Reusa a grade geral (respGeral) já buscada no topo.
+    status('💾 Gravando TCOs pendentes na planilha…');
+    const registrosTco = construirRegistrosTco(respGeral.dados);
+    const rTco = await _gravarTcosNaPlanilha_(registrosTco, status);
+    resumo.push(`TCOs: ${registrosTco.length} (${rTco.criados} novo(s), ${rTco.pulados} já existia(m))`);
 
     return resumo;
 }

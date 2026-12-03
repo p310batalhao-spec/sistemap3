@@ -205,7 +205,7 @@
           icone: 'https://img.icons8.com/ios/50/add-file.png', w: 50, h: 50 },
         { id: 'capa-tco', href: 'page/capa-tco.html', label: 'Capa de TCO',
           icone: 'https://img.icons8.com/ios/50/certificate.png', w: 50, h: 50,
-          titulo: 'Geração de capa de TCO (sistema PMAL)',
+          titulo: 'Geração de capa de TCO (lista do PMAL)',
           condicao: function (s) { return !!s && s.unidadeId === '10bpm'; } },
         { id: 'autores', href: 'page/autores.html', label: 'Autores',
           icone: 'https://img.icons8.com/ios/50/user-male-circle.png', w: 50, h: 50,
